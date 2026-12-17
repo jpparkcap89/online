@@ -41,7 +41,7 @@ var store = {
 var S = {
   token:'', demo:false, settings:{}, menu:[], apps:[],
   me:store.get('me',''),
-  events:store.get('events',null), todos:store.get('todos',[]), memos:store.get('memos',[]),
+  events:store.get('events',null), shared:[], todos:store.get('todos',[]), memos:store.get('memos',[]),
   favs:store.get('favs',[]), recents:store.get('recents',[]), links:store.get('links',null),
   hide:store.get('hide',{}), showPersonal:store.get('showPersonal',true), expand:store.get('expand',false),
   ym:null
@@ -75,7 +75,7 @@ function api(action,data){
 }
 function loadLive(){
   return api('bootstrap').then(function(j){
-    S.settings=j.settings||{}; S.menu=j.menu||[]; S.apps=j.apps||[];
+    S.settings=j.settings||{}; S.menu=j.menu||[]; S.apps=j.apps||[]; S.shared=j.events||[]; S.sharedOn=Array.isArray(j.events);
     if(j.depts&&j.depts.length) DEPTS=j.depts.map(function(d){return{n:d.name,g:d.group||'기타',e:d.icon||'📌'}});
   });
 }
@@ -114,6 +114,7 @@ function logout(){store.set('token',null);location.hash='';location.reload()}
 /* ───────── 예시 일정 (처음 한 번만) ───────── */
 function seedEvents(){
   if(S.events) return;
+  if(S.sharedOn&&!S.demo){S.events=[];save('events');return}
   var t=new Date(), y=t.getFullYear(), m=t.getMonth();
   function d(n){return ymd(new Date(y,m,n))}
   S.events=[
@@ -199,8 +200,9 @@ function route(){
 window.addEventListener('hashchange',route);
 
 /* ───────── 업무달력 ───────── */
+function allEvents(){return S.events.concat(S.shared.map(function(e){e.shared=true;return e}))}
 function visibleEvents(){
-  var list=S.events.filter(function(e){return !S.hide[e.cat]&&(S.showPersonal||!e.personal)});
+  var list=allEvents().filter(function(e){return !S.hide[e.cat]&&(S.showPersonal||!e.personal)});
   if(!S.hide.holiday) Object.keys(HOLIDAYS).forEach(function(k){list.push({id:'h'+k,title:HOLIDAYS[k],start:k,end:k,cat:'holiday',fixed:true})});
   return list;
 }
@@ -271,7 +273,7 @@ function renderCalendar(m){
 }
 function openEventById(id){
   if(id.charAt(0)==='h'){toast(HOLIDAYS[id.slice(1)]+' (공휴일)');return}
-  var e=S.events.filter(function(x){return x.id===id})[0]; if(e) openEvent(e);
+  var e=allEvents().filter(function(x){return x.id===id})[0]; if(e) openEvent(e);
 }
 function openDay(ds){
   var list=visibleEvents().filter(function(e){return e.start<=ds&&e.end>=ds}).sort(sortEv);
@@ -289,12 +291,16 @@ function openEvent(e,ds){
     +'<label class="fl"><span>시각 (비우면 종일)</span><input class="inp" type="time" id="eH" value="'+esc(e.time||'')+'"></label>'
     +'<div class="fl"><span>분류</span><div class="cats">'+CATS.filter(function(c){return c.k!=='holiday'}).map(function(c){return '<label><input type="radio" name="eC" value="'+c.k+'"'+(c.k===e.cat?' checked':'')+'><i class="d-'+c.k+'"></i>'+c.n+'</label>'}).join('')+'</div></div>'
     +'<label class="fl"><span>메모</span><textarea class="inp" id="eM" rows="2">'+esc(e.memo||'')+'</textarea></label>'
-    +'<label class="chk" style="margin:0"><input type="checkbox" id="eP"'+(e.personal?' checked':'')+'> 🔒 개인 일정</label>'
+    +'<label class="chk" style="margin:0"><input type="checkbox" id="eP"'+(e.personal||(!S.sharedOn&&isNew)?' checked':'')+'> 🔒 개인 일정 (나만 보기)</label>'
+    +'<p class="empty" style="margin:6px 0 0">'+(S.sharedOn?'체크를 풀면 <b>학교 공동 일정</b>으로 저장돼 모든 선생님 달력에 보여요.':'지금 서버에는 공동 일정 기능이 없어 이 브라우저에만 저장돼요.')+(e.owner?' · 등록: '+esc(e.owner):'')+'</p>'
     +'<p class="err" id="eErr"></p>'
     +'<div class="mf-foot">'+(isNew?'':'<button class="btn btn-danger" type="button" id="eDel">삭제</button>')+'<span class="sp"></span><button class="btn" type="button" data-close>취소</button><button class="btn btn-primary" type="submit">저장</button></div></form>',function(){
     $('eT').focus();
     $('eS').onchange=function(){if($('eE').value<this.value)$('eE').value=this.value};
-    if(!isNew) $('eDel').onclick=function(){S.events=S.events.filter(function(x){return x.id!==e.id});save('events');closeModal();refresh();toast('일정을 지웠어요')};
+    if(!isNew) $('eDel').onclick=function(){
+      if(!confirm('‘'+e.title+'’ 일정을 지울까요?'+(e.shared?'\n학교 공동 일정이라 모든 선생님 달력에서 사라져요.':'')))return;
+      if(e.shared){api('deleteEvent',{id:e.id}).then(function(){S.shared=S.shared.filter(function(x){return x.id!==e.id});closeModal();refresh();toast('공동 일정을 지웠어요')}).catch(function(er){$('eErr').textContent=(er&&er.message)||'지우지 못했어요'});return}
+      S.events=S.events.filter(function(x){return x.id!==e.id});save('events');closeModal();refresh();toast('일정을 지웠어요')};
     $('evForm').onsubmit=function(ev){
       ev.preventDefault();
       var t=$('eT').value.trim(), s=$('eS').value, en=$('eE').value||s;
@@ -302,9 +308,21 @@ function openEvent(e,ds){
       if(!s){$('eErr').textContent='날짜를 골라 주세요';return}
       if(en<s){$('eErr').textContent='종료일이 시작일보다 빨라요';return}
       var o={id:e.id||uid(),title:t,start:s,end:en,time:$('eH').value,cat:(document.querySelector('input[name=eC]:checked')||{}).value||'work',memo:$('eM').value.trim(),personal:$('eP').checked};
+      var d=parse(s);
+      function done(msg){closeModal();S.ym={y:d.getFullYear(),m:d.getMonth()};refresh();toast(msg)}
+      var wasShared=!!e.shared;
+      if(S.sharedOn&&!o.personal){
+        /* 학교 공동 일정 → 서버에 저장 (모든 선생님 달력에 보임) */
+        if(!isNew&&!wasShared){S.events=S.events.filter(function(x){return x.id!==o.id});save('events')}
+        var sb=ev.submitter||document.querySelector('#evForm [type=submit]'); sb.disabled=true; sb.textContent='저장 중…';
+        api(isNew||!wasShared?'addEvent':'updateEvent',{item:o}).then(function(j){
+          S.shared=S.shared.filter(function(x){return x.id!==o.id}).concat([j.item]); done(isNew?'학교 일정에 등록했어요':'학교 일정을 고쳤어요');
+        }).catch(function(er){sb.disabled=false;sb.textContent='저장';$('eErr').textContent=(er&&er.message)||'저장하지 못했어요'});
+        return;
+      }
+      if(wasShared){api('deleteEvent',{id:o.id}).catch(function(){});S.shared=S.shared.filter(function(x){return x.id!==o.id});o.id=uid();isNew=true}
       if(isNew) S.events.push(o); else S.events=S.events.map(function(x){return x.id===o.id?o:x});
-      save('events'); closeModal();
-      var d=parse(s); S.ym={y:d.getFullYear(),m:d.getMonth()}; refresh(); toast(isNew?'일정을 등록했어요':'일정을 고쳤어요');
+      save('events'); done(isNew?'일정을 등록했어요':'일정을 고쳤어요');
     };
   });
 }
@@ -321,7 +339,7 @@ function renderRight(){
     +(open.length?open.slice(0,6).map(todoHTML).join(''):'<div class="empty">남은 할 일이 없어요 🎉</div>')+'</section>';
   var lim=ymd(addDays(new Date(),21)), dues=[];
   S.todos.forEach(function(x){if(!x.done&&x.due&&x.due<=lim)dues.push({t:x.text,d:x.due})});
-  S.events.forEach(function(e){if(e.cat==='due'&&(S.showPersonal||!e.personal)&&e.end>=t&&e.end<=lim)dues.push({t:e.title,d:e.end})});
+  allEvents().forEach(function(e){if(e.cat==='due'&&(S.showPersonal||!e.personal)&&e.end>=t&&e.end<=lim)dues.push({t:e.title,d:e.end})});
   dues.sort(function(a,b){return a.d<b.d?-1:1});
   var seen={}; dues=dues.filter(function(x){var k=x.t+x.d;if(seen[k])return false;seen[k]=1;return true});
   h+='<section class="box"><h3>다가오는 마감</h3>'+(dues.length?dues.slice(0,6).map(function(x){return '<div class="li"><span class="'+ddClass(x.d)+'">'+ddLabel(x.d)+'</span><span>'+esc(x.t)+'</span></div>'}).join(''):'<div class="empty">3주 안에 마감이 없어요</div>')+'</section>';
@@ -514,7 +532,7 @@ function openAdd(dept){
     var v=q.value.trim().toLowerCase(); sel=0; res=[];
     if(!v){close();return}
     var h='', apps=S.apps.filter(function(a){return (a.title+' '+(a.desc||'')+' '+a.dept+' '+(a.cat||'')+' '+(a.owner||'')).toLowerCase().indexOf(v)>=0}).slice(0,8);
-    var evs=S.events.filter(function(e){return e.title.toLowerCase().indexOf(v)>=0}).sort(sortEv).slice(0,6);
+    var evs=allEvents().filter(function(e){return e.title.toLowerCase().indexOf(v)>=0}).sort(sortEv).slice(0,6);
     if(apps.length){h+='<div class="sr-h">자료</div>';apps.forEach(function(a){var t=TYPES[a.type]||TYPES.web;h+=item(t.e,a.title,a.dept+' › '+(a.cat||'기타'));res.push({go:function(){openApp(a.id)}})})}
     if(evs.length){h+='<div class="sr-h">일정</div>';evs.forEach(function(e){h+=item('📅',e.title,fmtDate(e.start)+(e.end!==e.start?' ~ '+fmtDate(e.end):'')+(e.time?' '+e.time:''));res.push({go:function(){var d=parse(e.start);S.ym={y:d.getFullYear(),m:d.getMonth()};location.hash='#calendar';route();openEvent(e)}})})}
     DEPTS.forEach(function(d){if(d.n.toLowerCase().indexOf(v)>=0){if(h.indexOf('부서</div>')<0)h+='<div class="sr-h">부서</div>';h+=item(d.e,d.n,'부서별 자료실');res.push({go:function(){location.hash='#dept/'+encodeURIComponent(d.n)}})}});

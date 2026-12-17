@@ -7,3 +7,8 @@
 - 관리(공지·주요 메뉴·부서 편집, 자료 삭제)는 기존 관리 화면에서 합니다.
 
 로컬 미리보기: `python3 -m http.server` 후 http://localhost:8000
+
+## 새 서버 (gas/Code.gs)
+
+새 구글 시트 + Apps Script로 서버를 옮길 때 사용합니다. 기존 API와 같은 요청 형식에 **학교 공동 일정(Events 시트)** 을 더했습니다.
+설정 순서는 `gas/Code.gs` 맨 위 주석에 있습니다. 배포 후 나온 /exec 주소를 `js/config.js`의 `API_URL`에 넣으면 됩니다.
