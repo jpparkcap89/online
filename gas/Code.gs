@@ -12,6 +12,7 @@
 
 var OLD_API = 'https://script.google.com/macros/s/AKfycbzYKQr0HUFidehGwFHcMazIm1ex-b49DnNcQO8Bs2o6qX2s4CgGDTKF1oA8fvRJ0m4l/exec';
 var TOKEN_HOURS = 12;
+var DEFAULT_SHEET_ID = '1Q1o_IuK9snz0KUnhRTEjyqxskdriXPMqhLqBaKlE828'; // 새 ‘온라인 교무실’ 시트
 
 var SHEETS = {
   Settings: ['key', 'value'],
@@ -97,7 +98,8 @@ function verify(token) {
 function ss() {
   /* 시트에서 ‘확장 프로그램 › Apps Script’로 연 프로젝트면 그대로, 따로 만든 프로젝트면 스크립트 속성 SHEET_ID 사용 */
   var id = props().getProperty('SHEET_ID');
-  return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+  if (id) return SpreadsheetApp.openById(id);
+  return SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(DEFAULT_SHEET_ID);
 }
 function sheet(name) {
   var sh = ss().getSheetByName(name);
