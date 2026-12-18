@@ -1,16 +1,17 @@
 /**
  * 율포초 온라인 교무실 – 서버 (Google Apps Script)
  *
+ * 이 서버는 기존 on.yulpo.es.kr 과 완전히 별개로 이 시트만 데이터베이스로 씁니다.
+ *
  * 처음 한 번:
  *   1) 이 코드를 시트에 연결된 Apps Script에 붙여 넣고 저장
- *   2) 위 함수 목록에서 setup 을 골라 실행 → 시트 탭과 기본값이 만들어집니다
- *   3) 프로젝트 설정 › 스크립트 속성에 STAFF_PASSWORD(교직원), ADMIN_PASSWORD(최고 관리자) 입력
- *   4) (선택) importFromOld 실행 → 기존 on.yulpo.es.kr 의 자료·공지·메뉴·부서를 이 시트로 복사
- *      (스크립트 속성 OLD_PASSWORD 에 기존 교직원 비밀번호를 넣어 두어야 합니다)
- *   5) 배포 › 새 배포 › 웹 앱 (실행: 나, 액세스: 모든 사용자) → 나온 /exec 주소를 js/config.js 의 API_URL 에 넣기
+ *   2) setup 실행 → 시트 탭과 기본값이 만들어집니다
+ *   3) 배포 › 새 배포 › 웹 앱 (실행: 나, 액세스: 모든 사용자) → /exec 주소를 js/config.js 의 API_URL 에 넣기
+ *   4) 사이트에서 ⚙️ 관리자 로그인 (처음 비밀번호 5678) → ‘기존 자료 가져오기’로 기존 자료를 이 시트에 복사
+ *      관리자 화면에서 관리자 비밀번호와 교직원 비밀번호를 바꿀 수 있어요.
  */
 
-var OLD_API = 'https://script.google.com/macros/s/AKfycbzYKQr0HUFidehGwFHcMazIm1ex-b49DnNcQO8Bs2o6qX2s4CgGDTKF1oA8fvRJ0m4l/exec';
+var DEFAULT_ADMIN_PASSWORD = '5678';
 var TOKEN_HOURS = 12;
 var DEFAULT_SHEET_ID = '1Q1o_IuK9snz0KUnhRTEjyqxskdriXPMqhLqBaKlE828'; // 새 ‘온라인 교무실’ 시트
 
@@ -58,6 +59,10 @@ function route(req) {
     case 'saveMenu':      need(admin); return saveMenu(req.menu);
     case 'saveDepts':     need(admin); return saveDepts(req.depts);
     case 'addDept':       need(admin); appendObj('Depts', { name: req.dept.name, group: req.dept.group, icon: req.dept.icon, color: req.dept.color }); return { ok: true };
+    case 'adminInfo':     need(admin); return { staffSet: !!props().getProperty('STAFF_PASSWORD'), adminDefault: !props().getProperty('ADMIN_PASSWORD'), counts: { apps: readAll('Apps').length, menu: readAll('Menu').length, depts: readAll('Depts').length, events: readAll('Events').length } };
+    case 'changeAdminPassword': need(admin); return changeAdminPassword(req.current, req.next);
+    case 'setStaffPassword':    need(admin); return setStaffPassword(req.next);
+    case 'importAll':     need(admin); return importAll(req.data, req.staffPassword);
   }
   throw new Error('알 수 없는 요청이에요: ' + a);
 }
@@ -75,16 +80,34 @@ function sign(s) {
 }
 function login(req) {
   var pw = String(req.password || '');
-  var staff = props().getProperty('STAFF_PASSWORD'), adminPw = props().getProperty('ADMIN_PASSWORD');
-  if (!staff) throw new Error('서버에 교직원 비밀번호가 아직 설정되지 않았어요');
+  var staff = props().getProperty('STAFF_PASSWORD'), adminPw = adminPassword();
   var role = '';
-  if (adminPw && pw === adminPw) role = 'admin';
-  else if (!req.admin && pw === staff) role = 'staff';
-  if (!role) { Utilities.sleep(600); return { message: '비밀번호가 맞지 않아요' }; }
+  if (pw && pw === adminPw) role = 'admin';
+  else if (!req.admin && staff && pw === staff) role = 'staff';
+  if (!role) {
+    Utilities.sleep(600);
+    if (!req.admin && !staff) return { message: '교직원 비밀번호가 아직 정해지지 않았어요. 관리자(⚙️)에게 문의해 주세요' };
+    return { message: req.admin ? '관리자 비밀번호가 맞지 않아요' : '비밀번호가 맞지 않아요' };
+  }
   var exp = Date.now() + TOKEN_HOURS * 3600 * 1000;
   var name = String(req.name || '').slice(0, 20).replace(/[.|]/g, '');
   var body = Utilities.base64EncodeWebSafe(Utilities.newBlob(JSON.stringify({ r: role, e: exp, n: name })).getBytes()).replace(/=+$/, '');
   return { token: body + '.' + sign(body), exp: exp, role: role };
+}
+function adminPassword() { return props().getProperty('ADMIN_PASSWORD') || DEFAULT_ADMIN_PASSWORD; }
+function changeAdminPassword(cur, next) {
+  cur = String(cur || ''); next = String(next || '').trim();
+  if (cur !== adminPassword()) { Utilities.sleep(600); throw new Error('지금 관리자 비밀번호가 맞지 않아요'); }
+  if (next.length < 4) throw new Error('새 비밀번호는 4자 이상으로 정해 주세요');
+  props().setProperty('ADMIN_PASSWORD', next);
+  return { ok: true };
+}
+function setStaffPassword(next) {
+  next = String(next || '').trim();
+  if (next.length < 4) throw new Error('교직원 비밀번호는 4자 이상으로 정해 주세요');
+  if (next === adminPassword()) throw new Error('관리자 비밀번호와 다르게 정해 주세요');
+  props().setProperty('STAFF_PASSWORD', next);
+  return { ok: true };
 }
 function verify(token) {
   var p = String(token || '').split('.');
@@ -247,24 +270,21 @@ function setup() {
   ].map(function (d) { return { name: d[0], group: d[1], icon: d[2], color: '' }; }));
   sheet('Events').getRange('C:D').setNumberFormat('@');
   secret();
-  Logger.log('준비 완료. 스크립트 속성에 STAFF_PASSWORD, ADMIN_PASSWORD 를 넣어 주세요.');
+  Logger.log('준비 완료. 웹 앱으로 배포한 뒤 사이트에서 ⚙️ 관리자(처음 비밀번호 5678)로 들어가세요.');
 }
 
-function importFromOld() {
-  var pw = props().getProperty('OLD_PASSWORD');
-  if (!pw) throw new Error('스크립트 속성 OLD_PASSWORD 에 기존 사이트 교직원 비밀번호를 넣어 주세요');
-  function call(body) {
-    var r = UrlFetchApp.fetch(OLD_API, { method: 'post', contentType: 'text/plain;charset=utf-8', payload: JSON.stringify(body), followRedirects: true, muteHttpExceptions: true });
-    return JSON.parse(r.getContentText());
-  }
-  var t = call({ action: 'login', password: pw, name: '자료 이전' });
-  if (!t.token) throw new Error('기존 사이트 로그인 실패: ' + (t.message || ''));
-  var d = call({ action: 'bootstrap', token: t.token });
-  if (d.error) throw new Error('기존 자료를 불러오지 못했어요: ' + (d.message || ''));
-  writeTable('Apps', (d.apps || []).map(function (a) { return { id: a.id, dept: a.dept, cat: a.cat, title: a.title, type: a.type, desc: a.desc, owner: a.owner, url: a.url, created: '' }; }));
-  writeTable('Menu', (d.menu || []).map(function (m) { return { name: m.name, icon: m.e, sub: m.sub, url: m.url }; }));
-  if (d.depts && d.depts.length) writeTable('Depts', d.depts.map(function (x) { return { name: x.name, group: x.group, icon: x.icon, color: x.color }; }));
-  updateSettings(d.settings || {});
-  props().deleteProperty('OLD_PASSWORD');
-  Logger.log('가져오기 완료: 자료 ' + (d.apps || []).length + '개, 메뉴 ' + (d.menu || []).length + '개, 부서 ' + (d.depts || []).length + '개');
+/* 기존 사이트에서 받아 온 자료 전체를 이 시트에 기록 (관리자 화면 ‘기존 자료 가져오기’) */
+function importAll(d, staffPw) {
+  if (!d || !Array.isArray(d.apps)) throw new Error('가져올 자료가 없어요');
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    writeTable('Apps', d.apps.map(function (a) { return { id: String(a.id || newId('A')), dept: clip(a.dept, 30), cat: clip(a.cat, 30), title: clip(a.title, 100), type: clip(a.type, 10), desc: clip(a.desc, 300), owner: clip(a.owner, 30), url: clip(a.url, 1000), created: '' }; }));
+    writeTable('Menu', (d.menu || []).map(function (m) { return { name: clip(m.name, 30), icon: m.e || m.icon || '🔗', sub: clip(m.sub, 60), url: clip(m.url, 1000) }; }));
+    if (d.depts && d.depts.length) writeTable('Depts', d.depts.map(function (x) { return { name: clip(x.name, 30), group: clip(x.group, 20), icon: x.icon || '📌', color: x.color || '' }; }));
+    if (d.settings) updateSettings(d.settings);
+    if (Array.isArray(d.events) && d.events.length) writeTable('Events', d.events.map(function (e) { return { id: String(e.id || newId('E')), title: clip(e.title, 60), start: e.start, end: e.end || e.start, time: e.time || '', cat: e.cat || 'work', memo: clip(e.memo, 300), owner: e.owner || '', created: '', updated: '' }; }));
+    sheet('Events').getRange('C:D').setNumberFormat('@');
+  } finally { lock.releaseLock(); }
+  if (staffPw) setStaffPassword(staffPw);
+  return { ok: true, counts: { apps: d.apps.length, menu: (d.menu || []).length, depts: (d.depts || []).length, events: (d.events || []).length } };
 }
