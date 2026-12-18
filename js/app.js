@@ -423,6 +423,18 @@ function openPlanEvent(e){
     +'<p class="plan-note">📅 <b>연간 교육활동 계획</b>에서 자동으로 가져온 일정이에요. 고치거나 지우려면 연간 계획 앱에서 바꿔 주세요. 1시간마다 이 달력에 맞춰져요.</p>'
     +'<div class="mf-foot">'+(S.planUrl?'<a class="btn" href="'+esc(S.planUrl)+'" target="_blank" rel="noopener">연간 계획 앱 열기 ↗</a>':'')+'<span class="sp"></span><button class="btn btn-primary" data-close>닫기</button></div>');
 }
+/* 메모 안의 '대상: / 장소: / 담당:' 줄 ↔ 입력 칸 (연간 계획 일정과 같은 저장 방식) */
+var META=[['target','대상'],['place','장소'],['manager','담당']];
+function splitMeta(memo){
+  var o={target:'',place:'',manager:''}, rest=[];
+  String(memo||'').split('\n').forEach(function(line){
+    var hit=false;
+    META.forEach(function(m){var p=m[1]+':';if(!hit&&line.indexOf(p)===0){o[m[0]]=line.slice(p.length).trim();hit=true}});
+    if(!hit) rest.push(line);
+  });
+  o.rest=rest.join('\n').trim(); return o;
+}
+function joinMeta(o){return META.map(function(m){return o[m[0]]?m[1]+': '+o[m[0]]:''}).filter(Boolean).concat(o.rest?[o.rest]:[]).join('\n')}
 function openEvent(e,ds){
   if(e&&e.plan) return openPlanEvent(e);
   var isNew=!e; e=e||{title:'',start:ds,end:ds,time:'',cat:'work',memo:'',personal:false};
@@ -431,7 +443,10 @@ function openEvent(e,ds){
     +'<div class="fl2"><label class="fl"><span>시작일</span><input class="inp" type="date" id="eS" value="'+e.start+'"></label><label class="fl"><span>종료일</span><input class="inp" type="date" id="eE" value="'+e.end+'"></label></div>'
     +'<label class="fl"><span>시각 (비우면 종일)</span><input class="inp" type="time" id="eH" value="'+esc(e.time||'')+'"></label>'
     +'<div class="fl"><span>분류</span><div class="cats">'+CATS.filter(function(c){return c.k!=='holiday'}).map(function(c){return '<label><input type="radio" name="eC" value="'+c.k+'"'+(c.k===e.cat?' checked':'')+'><i class="d-'+c.k+'"></i>'+c.n+'</label>'}).join('')+'</div></div>'
-    +'<label class="fl"><span>메모</span><textarea class="inp" id="eM" rows="2">'+esc(e.memo||'')+'</textarea></label>'
+    +(function(){var mt=splitMeta(e.memo);e._rest=mt.rest;return '<div class="fl3"><label class="fl"><span>대상</span><input class="inp" id="eTg" maxlength="40" value="'+esc(mt.target)+'" placeholder="예: 전교사"></label>'
+      +'<label class="fl"><span>장소</span><input class="inp" id="ePl" maxlength="40" value="'+esc(mt.place)+'" placeholder="예: 도서실"></label>'
+      +'<label class="fl"><span>담당</span><input class="inp" id="eMg" maxlength="30" value="'+esc(mt.manager)+'" placeholder="예: '+esc(S.me||'교무부장')+'"></label></div>'})()
+    +'<label class="fl"><span>메모</span><textarea class="inp" id="eM" rows="2">'+esc(e._rest||'')+'</textarea></label>'
     +'<label class="chk" style="margin:0"><input type="checkbox" id="eP"'+(e.personal||(!S.sharedOn&&isNew)?' checked':'')+'> 🔒 개인 일정 (나만 보기)</label>'
     +'<p class="empty" style="margin:6px 0 0">'+(S.sharedOn?'체크를 풀면 <b>학교 공동 일정</b>으로 저장돼 모든 선생님 달력에 보여요.':'지금 서버에는 공동 일정 기능이 없어 이 브라우저에만 저장돼요.')+(e.owner?' · 등록: '+esc(e.owner):'')+'</p>'
     +'<p class="err" id="eErr"></p>'
@@ -448,7 +463,7 @@ function openEvent(e,ds){
       if(!t){$('eErr').textContent='제목을 넣어 주세요';return}
       if(!s){$('eErr').textContent='날짜를 골라 주세요';return}
       if(en<s){$('eErr').textContent='종료일이 시작일보다 빨라요';return}
-      var o={id:e.id||uid(),title:t,start:s,end:en,time:$('eH').value,cat:(document.querySelector('input[name=eC]:checked')||{}).value||'work',memo:$('eM').value.trim(),personal:$('eP').checked};
+      var o={id:e.id||uid(),title:t,start:s,end:en,time:$('eH').value,cat:(document.querySelector('input[name=eC]:checked')||{}).value||'work',memo:joinMeta({target:$('eTg').value.trim(),place:$('ePl').value.trim(),manager:$('eMg').value.trim(),rest:$('eM').value.trim()}).slice(0,300),personal:$('eP').checked};
       var d=parse(s);
       function done(msg){closeModal();S.ym={y:d.getFullYear(),m:d.getMonth()};refresh();toast(msg)}
       var wasShared=!!e.shared;

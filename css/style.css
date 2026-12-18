@@ -398,3 +398,6 @@ body{background:
 @keyframes fbShine{to{transform:translateX(100%)}}
 .fillbtn.is-full .fb-bar::after{animation:none}
 @media (prefers-reduced-motion: reduce){.fillbtn .fb-bar::after{animation:none}}
+
+.fl3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+@media (max-width:520px){.fl3{grid-template-columns:1fr}}
