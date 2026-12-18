@@ -137,7 +137,9 @@ function readAll(name) {
 }
 function fmtDate(d) { return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
 function appendObj(name, o) {
-  var sh = sheet(name), head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  var sh = sheet(name);
+  if (SHEETS[name][0] === 'id') sh.getRange('A:A').setNumberFormat('@');
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
   sh.appendRow(head.map(function (h) { return o[h] == null ? '' : o[h]; }));
 }
 function findRow(name, id) {
@@ -153,6 +155,7 @@ function deleteRow(name, id) {
 function writeTable(name, rows) {
   var sh = sheet(name), head = SHEETS[name];
   sh.clearContents(); sh.getRange(1, 1, 1, head.length).setValues([head]);
+  if (head[0] === 'id') sh.getRange('A:A').setNumberFormat('@'); // 번호(예: 003)를 글자 그대로 보관
   if (rows.length) sh.getRange(2, 1, rows.length, head.length).setValues(rows.map(function (o) { return head.map(function (h) { return o[h] == null ? '' : o[h]; }); }));
 }
 function newId(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
