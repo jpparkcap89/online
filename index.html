@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>율포초 온라인 교무실</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -12,7 +15,7 @@
 <!-- ───────── 로그인 ───────── -->
 <div class="gate" id="gate">
   <form class="gate-card" id="gateForm" novalidate>
-    <div class="gate-logo"><span class="logo-mark">율</span></div>
+    <div class="gate-logo"><img class="logo-mark logo-img" src="img/logo.png" alt="율포초등학교 로고"></div>
     <h1>율포초 <b>온라인 교무실</b></h1>
     <p>교직원 인증 후 이용할 수 있어요.<br>이름을 넣어 두면 화면에 이름이 표시돼요.</p>
     <label class="fld"><span>이름 (선택)</span><input class="inp" id="gName" autocomplete="name" placeholder="예: 홍길동"></label>
@@ -26,7 +29,7 @@
 <!-- ───────── 상단 바 ───────── -->
 <header class="top">
   <button class="ibtn menu-btn" id="navToggle" type="button" aria-label="메뉴 열기">☰</button>
-  <a class="brand" href="#calendar"><span class="logo-mark">율</span><span><b id="schoolName">율포초등학교</b> 온라인 교무실</span></a>
+  <a class="brand" href="#calendar"><img class="logo-mark logo-img" src="img/logo.png" alt="율포초등학교 로고"><span><b id="schoolName">율포초등학교</b> 온라인 교무실</span></a>
   <span class="pill" id="modePill" title="달력·할 일·메모는 이 브라우저에만 저장돼요">개인 기록은 이 브라우저에만 저장</span>
   <div class="search">
     <input class="inp" id="q" type="search" placeholder="일정 및 자료 검색  (Ctrl K)" autocomplete="off" aria-label="일정 및 자료 검색">

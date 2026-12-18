@@ -401,3 +401,7 @@ body{background:
 
 .fl3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
 @media (max-width:520px){.fl3{grid-template-columns:1fr}}
+
+/* 학교 로고 이미지 */
+.logo-mark.logo-img{display:block;width:38px;height:38px;padding:0;background:none!important;box-shadow:none!important;border-radius:50%!important;object-fit:contain}
+.gate-logo .logo-mark.logo-img{width:72px;height:72px}
