@@ -70,40 +70,52 @@ function ddLabel(s){var n=diffDays(todayStr(),s);return n===0?'오늘 마감':n>
 function ddClass(s){var n=diffDays(todayStr(),s);return n===0?'dd today':n<0?'dd over':'dd'}
 
 
-/* ───────── 기다림 애니메이션 (Lucian UX/UI Prompt #256 · #083 · MIT License (c) 2026 Seokwoooo) ─────────
-   Big: 로그인·자료 불러오기처럼 오래 걸릴 때 화면 전체에서 숫자가 차오르다가 위아래로 갈라져 걷힘
+/* ───────── 기다림 애니메이션 (Lucian UX/UI Prompt #080 · #083 · MIT License (c) 2026 Seokwoooo) ─────────
+   Big: 로그인·자료 불러오기처럼 오래 걸릴 때 화면 가운데 궤도 스피너, 끝나면 궤도가 핵으로 모이며 체크
    Top: 저장·고치기처럼 짧을 때 화면 맨 위 가는 막대 (기다리는 동안 조각이 흐르다 끝나면 차오름) */
 var RM=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 var Big=(function(){
-  var root=$('bigLoad'), ld=root.querySelector('.u256-ld'), n=root.querySelector('.u256-n span'), bar=root.querySelector('.u256-br i'), txt=$('bigLoadTxt');
-  var v=0, t=0, hideT=0, on=false;
-  function set(x){v=x;n.textContent=x;bar.style.width=x+'%';ld.setAttribute('aria-valuenow',x)}
-  function start(label){
-    txt.textContent=label||'불러오는 중';
+  /* Lucian UX/UI Prompt #080 궤도가 모이는 동기화 스피너 (MIT, Seokwoooo) — 실제 응답에 맞춰 끝남 */
+  var ov=$('bigLoad'), root=ov.querySelector('.u080'), sys=root.querySelector('.u080-sys'), core=root.querySelector('.u080-core'), tWrap=root.querySelector('.u080-t'), sub=$('bigLoadSub');
+  var on=false, running=false, orbitT=0, lastF=0, hideT=0, subT=0;
+  // 행성은 기울어진 타원 위의 좌표를 직접 계산하고, 뒤쪽 반에 있을 때는 핵 뒤로 숨깁니다
+  var O=[[105,-18,5.5,'#22C3A6',12],[75,24,3.6,'#FF6B8B',10],[50,-58,2.2,'#FFB547',9]], planets=[];
+  O.forEach(function(o,i){[0,Math.PI].forEach(function(ph,k){
+    var p=document.createElement('i'); p.className='u080-p'; p.style.setProperty('--c',o[3]); p.style.setProperty('--s',(k?o[4]-4:o[4])+'px'); if(k)p.style.opacity='.7';
+    sys.insertBefore(p,core); planets.push({el:p,o:o,ph:ph+i});
+  })});
+  function orbit(now){
+    if(!running) return;
+    if(!RM) orbitT+=(now-lastF)/1000; lastF=now;
+    planets.forEach(function(p){
+      var o=p.o, a=p.ph+orbitT*Math.PI*2/o[2], tl=o[1]*Math.PI/180;
+      var x=Math.cos(a)*o[0], y=Math.sin(a)*o[0]*0.38, rx=x*Math.cos(tl)-y*Math.sin(tl), ry=x*Math.sin(tl)+y*Math.cos(tl);
+      p.el.style.transform='translate('+(115+rx).toFixed(1)+'px,'+(100+ry).toFixed(1)+'px)'; p.el.style.zIndex=Math.sin(a)<0?0:2;
+    });
+    requestAnimationFrame(orbit);
+  }
+  orbit.started=false;
+  // 단계 문구는 위로 빠지고 새 문구가 아래에서 올라옵니다
+  function title(txt){
+    var old=tWrap.querySelector('b:not(.out)'); if(old&&old.textContent===txt) return;
+    var b=document.createElement('b'); b.textContent=txt; b.className='in'; tWrap.appendChild(b); void b.offsetWidth; b.className='';
+    if(old){old.className='out';setTimeout(function(){old.remove()},450)}
+  }
+  function start(label,subText){
+    clearTimeout(hideT); clearTimeout(subT);
+    title(label||'불러오는 중'); sub.textContent=subText||'잠시만 기다려 주세요';
     if(on) return; on=true;
-    clearTimeout(t); clearTimeout(hideT);
-    root.classList.add('is-snap'); root.classList.remove('is-open'); root.hidden=false; void root.offsetWidth; root.classList.remove('is-snap');
-    set(0);
-    (function step(){
-      /* 실제 응답을 모르니 고르지 않게 차오르다 90 근처에서 천천히 기다림 */
-      if(!on) return;
-      var cap=90, inc=Math.random()<0.18?0:2+Math.floor(Math.random()*(v>80?4:9));
-      if(v>=60) inc=Math.random()<0.5?0:1;
-      set(Math.min(cap,v+inc));
-      t=setTimeout(step, v>=60?(220+Math.random()*380):(Math.random()<0.12?260:45));
-    })();
+    root.classList.remove('is-done'); ov.classList.remove('is-out'); ov.hidden=false;
+    if(!running){running=true;lastF=performance.now();requestAnimationFrame(orbit)}
+    subT=setTimeout(function(){if(on)sub.textContent='조금만 더 기다려 주세요'},6000);
   }
-  function label(l){txt.textContent=l}
-  function done(){
-    if(!on) return; on=false; clearTimeout(t);
-    if(RM){set(100);root.classList.add('is-open');hideT=setTimeout(function(){root.hidden=true},300);return}
-    (function step(){
-      set(Math.min(100,v+2+Math.floor(Math.random()*(v>80?4:9))));
-      if(v<100) t=setTimeout(step,30);
-      else t=setTimeout(function(){root.classList.add('is-open');hideT=setTimeout(function(){root.hidden=true},950)},300);
-    })();
+  function label(l,subText){title(l);if(subText)sub.textContent=subText}
+  function done(msg){
+    if(!on) return; on=false; clearTimeout(subT);
+    root.classList.add('is-done'); title(msg||'다 불러왔어요'); sub.textContent='방금';
+    hideT=setTimeout(function(){ov.classList.add('is-out');hideT=setTimeout(function(){ov.hidden=true;running=false},450)},RM?300:1000);
   }
-  function fail(){on=false;clearTimeout(t);clearTimeout(hideT);root.hidden=true}
+  function fail(){on=false;clearTimeout(subT);clearTimeout(hideT);ov.hidden=true;running=false}
   return {start:start,label:label,done:done,fail:fail,active:function(){return on}};
 })();
 var Top=(function(){
@@ -121,7 +133,25 @@ var Top=(function(){
   }
   return {begin:begin,end:end};
 })();
-function bigWait(label,p){Big.start(label);return p.then(function(r){Big.done();return r},function(e){Big.fail();throw e})}
+/* 버튼이 왼쪽에서 오른쪽으로 차오르는 대기 표시 (입장하기·관리자 로그인) */
+function Fill(btn){
+  var txt=btn.textContent, v=0, t=0, bar;
+  btn.classList.add('fillbtn');
+  btn.innerHTML='<span class="fb-bar"></span><span class="fb-t"></span>';
+  bar=btn.querySelector('.fb-bar'); var tEl=btn.querySelector('.fb-t'); tEl.textContent=txt;
+  function set(x){v=x;bar.style.width=x+'%';btn.classList.toggle('past-half',x>=50)}
+  function creep(){ /* 응답을 모르니 처음엔 빠르게, 90%에 가까울수록 천천히 */
+    var inc=v<40?4+Math.random()*6:v<70?1.5+Math.random()*3:v<88?0.4+Math.random()*0.9:0.1;
+    set(Math.min(92,v+inc)); t=setTimeout(creep,RM?400:180);
+  }
+  return {
+    start:function(label){clearTimeout(t);btn.disabled=true;btn.classList.add('is-filling');btn.classList.remove('is-full');tEl.textContent=label||'확인 중…';set(0);void bar.offsetWidth;creep()},
+    label:function(l){tEl.textContent=l},
+    to:function(x){if(v<x)set(x)},
+    done:function(label,cb){clearTimeout(t);tEl.textContent=label||'입장해요';btn.classList.add('is-full');set(100);setTimeout(function(){cb&&cb()},RM?150:450)},
+    fail:function(){clearTimeout(t);btn.disabled=false;btn.classList.remove('is-filling','is-full','past-half');set(0);tEl.textContent=txt}
+  };
+}
 
 /* ───────── 서버 ───────── */
 function api(action,data){
@@ -131,7 +161,7 @@ function api(action,data){
 }
 function loadLive(){
   return api('bootstrap').then(function(j){
-    S.settings=j.settings||{}; S.menu=j.menu||[]; S.apps=j.apps||[]; S.shared=j.events||[]; S.sharedOn=Array.isArray(j.events);
+    S.planUrl=j.planUrl||''; S.settings=j.settings||{}; S.menu=j.menu||[]; S.apps=j.apps||[]; S.shared=j.events||[]; S.sharedOn=Array.isArray(j.events);
     if(j.depts&&j.depts.length) DEPTS=j.depts.map(function(d){return{n:d.name,g:d.group||'기타',e:d.icon||'📌'}});
   });
 }
@@ -143,28 +173,30 @@ function loadDemo(){
 function initGate(){
   var saved=store.get('token',null);
   $('gName').value=S.me;
-  if(API_URL&&saved&&saved.exp>Date.now()){S.token=saved.t;S.role=saved.role||'staff';enter(loadLive())}
+  if(API_URL&&saved&&saved.exp>Date.now()){S.token=saved.t;S.role=saved.role||'staff';$('gate').hidden=true;enter(loadLive())}
   $('gGear').addEventListener('click',function(){adminLogin()});
   $('gateForm').addEventListener('submit',function(e){
     e.preventDefault();
     var pw=$('gPw').value, go=$('gGo');
     if(!pw){$('gErr').textContent='비밀번호를 입력해 주세요';return}
-    go.disabled=true; go.textContent='확인 중…'; $('gErr').textContent='';
-    Big.start('교직원 확인 중');
+    $('gErr').textContent='';
+    var f=go._fill||(go._fill=Fill(go)); f.start('교직원 확인 중…');
     fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'login',password:pw,name:$('gName').value.trim()})})
       .then(function(r){return r.json()})
       .then(function(j){
-        go.disabled=false; go.textContent='입장하기';
-        if(!j.token){Big.fail();$('gErr').textContent=j.message||'비밀번호가 맞지 않아요';return}
+        if(!j.token){f.fail();$('gErr').textContent=j.message||'비밀번호가 맞지 않아요';return}
         S.token=j.token; S.role=j.role||'staff'; store.set('token',{t:j.token,exp:j.exp,role:S.role});
         S.me=$('gName').value.trim()||S.me; store.set('me',S.me);
-        enter(loadLive()); if(S.role==='admin') toast('관리자로 입장했어요 (⚙️에서 관리)');
-      }).catch(function(){Big.fail();go.disabled=false;go.textContent='입장하기';$('gErr').textContent='서버에 연결하지 못했어요'});
+        f.to(55); f.label('자료 불러오는 중…');
+        return loadLive().then(function(){
+          f.done('입장해요',function(){$('gate').hidden=true;boot();f.fail();if(S.role==='admin')toast('관리자로 입장했어요 (⚙️에서 관리)')});
+        });
+      }).catch(function(){f.fail();$('gErr').textContent='서버에 연결하지 못했어요'});
   });
   $('gDemo').addEventListener('click',function(){loadDemo();$('gate').hidden=true;boot()});
 }
 function enter(p){
-  Big.start('자료 불러오는 중'); Big.label('자료 불러오는 중');
+  Big.start('교무실을 여는 중','부서별 자료 · 공지 · 학교 일정');
   p.then(function(){$('gate').hidden=true;boot();Big.done()}).catch(function(){Big.fail();store.set('token',null);S.token='';S.role='';$('gate').hidden=false;$('gErr').textContent='로그인이 만료됐어요. 다시 입장해 주세요'});
 }
 function logout(){store.set('token',null);location.hash='';location.reload()}
@@ -178,17 +210,16 @@ function adminLogin(){
     $('adPw').focus();
     $('adF').onsubmit=function(e){
       e.preventDefault(); var pw=$('adPw').value; if(!pw){$('adErr').textContent='비밀번호를 입력해 주세요';return}
-      $('adGo').disabled=true; $('adGo').textContent='확인 중…';
-      var gateOpen=!$('gate').hidden; closeModal(); Big.start('관리자 확인 중');
+      var go=$('adGo'), f=Fill(go), gateOpen=!$('gate').hidden; f.start('관리자 확인 중…');
       fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'login',admin:true,password:pw,name:S.me||($('gName')&&$('gName').value.trim())||''})})
         .then(function(r){return r.json()}).then(function(j){
-          if(!j.token||j.role!=='admin'){Big.fail();adminLogin();$('adErr').textContent=j.message||'비밀번호가 맞지 않아요';return}
+          if(!j.token||j.role!=='admin'){f.fail();$('adErr').textContent=j.message||'비밀번호가 맞지 않아요';return}
           S.token=j.token; S.role='admin'; S.demo=false; store.set('token',{t:j.token,exp:j.exp,role:'admin'});
-          location.hash='#admin';
-          if(gateOpen) enter(loadLive());
-          else {Big.label('자료 불러오는 중');loadLive().then(function(){boot();Big.done()}).catch(function(){Big.fail();toast('자료를 불러오지 못했어요')})}
-          toast('관리자로 로그인했어요');
-        }).catch(function(){Big.fail();adminLogin();$('adErr').textContent='서버에 연결하지 못했어요'});
+          f.to(55); f.label('자료 불러오는 중…');
+          return loadLive().then(function(){
+            f.done('들어가요',function(){closeModal();if(gateOpen)$('gate').hidden=true;location.hash='#admin';boot();toast('관리자로 로그인했어요')});
+          });
+        }).catch(function(){f.fail();$('adErr').textContent='서버에 연결하지 못했어요'});
     };
   });
 }
@@ -385,7 +416,16 @@ function openDay(ds){
     $('dAdd').onclick=function(){closeModal();openEvent(null,ds)};
   });
 }
+function openPlanEvent(e){
+  var memo=String(e.memo||'').replace('(연간 교육활동 계획에서 가져옴)','').trim();
+  modal('<h3>'+esc(e.title)+'</h3>'
+    +'<p class="nt-d"><i class="d-'+e.cat+'" style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px"></i>'+esc(catOf(e.cat).n)+' · '+fmtDate(e.start)+(e.end!==e.start?' ~ '+fmtDate(e.end):'')+(e.time?' · '+esc(e.time):'')+'</p>'
+    +(memo?'<div class="nt-body">'+esc(memo).replace(/\n/g,'<br>')+'</div>':'')
+    +'<p class="plan-note">📅 <b>연간 교육활동 계획</b>에서 자동으로 가져온 일정이에요. 고치거나 지우려면 연간 계획 앱에서 바꿔 주세요. 1시간마다 이 달력에 맞춰져요.</p>'
+    +'<div class="mf-foot">'+(S.planUrl?'<a class="btn" href="'+esc(S.planUrl)+'" target="_blank" rel="noopener">연간 계획 앱 열기 ↗</a>':'')+'<span class="sp"></span><button class="btn btn-primary" data-close>닫기</button></div>');
+}
 function openEvent(e,ds){
+  if(e&&e.plan) return openPlanEvent(e);
   var isNew=!e; e=e||{title:'',start:ds,end:ds,time:'',cat:'work',memo:'',personal:false};
   modal('<h3>'+(isNew?'일정 등록':'일정 수정')+'</h3><form id="evForm" novalidate>'
     +'<label class="fl"><span>제목</span><input class="inp" id="eT" maxlength="60" value="'+esc(e.title)+'" placeholder="예: 교직원 협의회"></label>'
@@ -622,7 +662,7 @@ function openAdd(dept){
 
 
 /* ═════════════ 관리자 화면 ═════════════ */
-var ADM_TABS=[['basic','📢 공지 · 기본'],['menu','📌 주요 메뉴'],['depts','🗂️ 부서'],['apps','📚 자료 관리'],['pw','🔑 비밀번호'],['import','📥 기존 자료 가져오기']];
+var ADM_TABS=[['basic','📢 공지 · 기본'],['menu','📌 주요 메뉴'],['depts','🗂️ 부서'],['apps','📚 자료 관리'],['plan','📅 일정 연동'],['pw','🔑 비밀번호'],['import','📥 기존 자료 가져오기']];
 function admReload(msg){return loadLive().then(function(){buildDeptNav();buildBell();boot();if(msg)toast(msg)})}
 function admErr(el){return function(er){if(el){el.disabled=false;if(el.dataset.t)el.textContent=el.dataset.t}toast((er&&er.message)||'처리하지 못했어요')}}
 function busy(b,t){b.dataset.t=b.textContent;b.disabled=true;b.textContent=t||'저장 중…'}
@@ -634,7 +674,7 @@ function renderAdmin(m,r){
   m.querySelectorAll('.adm-tabs button').forEach(function(b){b.onclick=function(){location.hash='#admin/'+b.getAttribute('data-t')}});
   $('admOut').onclick=function(){if(confirm('관리자에서 로그아웃할까요? 다시 입장 화면으로 돌아가요.'))logout()};
   var body=$('admBody');
-  ({basic:admBasic,menu:admMenu,depts:admDepts,apps:admApps,pw:admPw,'import':admImport}[t]||admBasic)(body);
+  ({basic:admBasic,menu:admMenu,depts:admDepts,apps:admApps,plan:admPlan,pw:admPw,'import':admImport}[t]||admBasic)(body);
 }
 function rowsUI(body,opt){
   /* opt: {title,desc,cols:[{k,ph,cls}],list,blank,onSave} */
@@ -744,6 +784,24 @@ function delApp(id){
   if(!confirm('‘'+a.title+'’ 자료를 지울까요?\n모든 선생님 화면에서 사라지고 되돌릴 수 없어요.')) return;
   api('deleteApp',{id:id}).then(function(){S.apps=S.apps.filter(function(x){return x.id!==id});buildDeptNav();route();renderRight();toast('자료를 지웠어요')}).catch(admErr());
 }
+function admPlan(body){
+  var n=S.shared.filter(function(e){return e.plan}).length;
+  body.innerHTML='<div class="adm-card"><h3>📅 연간 교육활동 계획 연동</h3><p>연간 계획 앱의 이번 학년도 일정을 학교 공동 일정으로 가져와요. 계획에서 온 일정만 새로 맞추고, 선생님들이 직접 등록한 일정은 건드리지 않아요.</p>'
+    +'<div class="adm-stat"><span>달력에 있는 계획 일정<b>'+n+'</b></span><span id="plLast">마지막으로 맞춘 때 <b>…</b></span><span id="plAuto">자동 맞춤 <b>…</b></span></div>'
+    +'<label class="fl"><span>연간 계획 앱 주소 (/exec)</span><input class="inp" id="plUrl" value="'+esc(S.planUrl||'')+'"></label>'
+    +'<p class="err" id="plErr"></p>'
+    +'<div class="adm-foot"><button class="btn" id="plSaveUrl">주소 저장</button><span class="sp"></span><button class="btn btn-primary" id="plSync">지금 맞추기</button></div></div>';
+  function show(j){
+    $('plLast').innerHTML='마지막으로 맞춘 때 <b>'+(j.last?esc(j.last.at)+' · '+j.last.count+'건':'아직 없음')+'</b>';
+    $('plAuto').innerHTML='자동 맞춤 <b>'+(j.auto?'1시간마다 켜짐':'꺼짐')+'</b>';
+  }
+  api('planInfo').then(show).catch(function(er){$('plErr').textContent=(er&&er.message)||''});
+  $('plSaveUrl').onclick=function(){var b=this;busy(b);api('setPlanUrl',{url:$('plUrl').value.trim()}).then(function(j){b.disabled=false;b.textContent=b.dataset.t;S.planUrl=j.url;show(j);toast('주소를 저장했어요')}).catch(admErr(b))};
+  $('plSync').onclick=function(){
+    var b=this; busy(b,'맞추는 중…'); $('plErr').textContent='';
+    api('syncPlan').then(function(j){return admReload('연간 계획 일정 '+j.count+'건을 맞췄어요')}).catch(function(er){b.disabled=false;b.textContent=b.dataset.t;$('plErr').textContent=(er&&er.message)||'맞추지 못했어요'});
+  };
+}
 function admPw(body){
   body.innerHTML='<div class="adm-card"><h3>🔑 관리자 비밀번호</h3><p id="pwInfo">⚙️ 관리자 로그인에 쓰는 비밀번호예요. 이 비밀번호는 교직원 입장에도 쓸 수 있어요(모든 권한).</p>'
     +'<div class="adm-rows"><label class="fl"><span>지금 관리자 비밀번호</span><input class="inp" type="password" id="pwC" autocomplete="current-password"></label>'
@@ -781,7 +839,7 @@ function admImport(body){
   $('imLoad').onclick=function(){
     var pw=$('imPw').value; if(!pw){$('imErr').textContent='기존 사이트 교직원 비밀번호를 넣어 주세요';return}
     var b=this; busy(b,'읽어 오는 중…'); $('imErr').textContent='';
-    Big.start('기존 사이트 자료 읽어 오는 중');
+    var tb=Top.begin();
     oldCall({action:'login',password:pw,name:'자료 이전'}).then(function(t){
       if(!t.token) throw {message:'기존 사이트 로그인 실패: '+(t.message||'비밀번호를 확인해 주세요')};
       return oldCall({action:'bootstrap',token:t.token});
@@ -789,14 +847,14 @@ function admImport(body){
       if(d.error) throw d;
       got={apps:d.apps||[],menu:d.menu||[],depts:d.depts||[],settings:d.settings||{},events:Array.isArray(d.events)?d.events:[]};
       $('imPrev').innerHTML='<span>읽어 온 자료<b>'+got.apps.length+'</b></span><span>메뉴<b>'+got.menu.length+'</b></span><span>부서<b>'+got.depts.length+'</b></span><span>공지<b>'+((got.settings.notices||[]).length||(got.settings.noticeText?1:0))+'</b></span>';
-      b.disabled=false; b.textContent=b.dataset.t; $('imGo').disabled=false; Big.done();
-    }).catch(function(er){Big.fail();b.disabled=false;b.textContent=b.dataset.t;$('imErr').textContent=(er&&er.message)||'기존 사이트에 연결하지 못했어요'});
+      b.disabled=false; b.textContent=b.dataset.t; $('imGo').disabled=false; if(tb)Top.end();
+    }).catch(function(er){if(tb)Top.end();b.disabled=false;b.textContent=b.dataset.t;$('imErr').textContent=(er&&er.message)||'기존 사이트에 연결하지 못했어요'});
   };
   $('imGo').onclick=function(){
     if(!got) return;
     if(!confirm('이 사이트의 자료 · 메뉴 · 부서를 기존 사이트 내용으로 바꿔 기록할까요?\n(지금 이 사이트에 있는 자료 목록은 덮어써져요)')) return;
     var b=this; busy(b,'기록하는 중…');
-    bigWait('이 사이트에 기록하는 중',api('importAll',{data:got,staffPassword:$('imUse').checked?$('imPw').value:''}).then(function(j){
+    (api('importAll',{data:got,staffPassword:$('imUse').checked?$('imPw').value:''}).then(function(j){
       var c=j.counts; got=null; $('imPw').value='';
       return admReload('가져오기 완료: 자료 '+c.apps+'개 · 메뉴 '+c.menu+'개 · 부서 '+c.depts+'개');
     })).catch(admErr(b));

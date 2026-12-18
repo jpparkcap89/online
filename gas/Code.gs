@@ -24,6 +24,11 @@ var SHEETS = {
 };
 var EVENT_CATS = ['school', 'student', 'train', 'work', 'due', 'meet'];
 
+/* 연간 교육활동 계획 앱 연동: 그 앱의 날짜별 JSON(?action=date&date=YYYY-MM-DD)을 읽어 학교 공동 일정으로 맞춤 */
+var PLAN_URL_DEFAULT = 'https://script.google.com/a/macros/yulpo.es.kr/s/AKfycbxN9XvV_HGzVjbb-SEE51Bmnr1OvNRuOKEbnLEhkXHTJZrnVtGixevhTAjH6-7AOKbH/exec';
+var PLAN_OWNER = '연간 교육활동 계획';      // 연동으로 들어온 일정의 owner 표시
+var PLAN_MARK = '(연간 교육활동 계획에서 가져옴)';
+
 /* ───────── 진입점 ───────── */
 function doGet() {
   return json({ ok: true, name: '율포초 온라인 교무실 API' });
@@ -63,6 +68,9 @@ function route(req) {
     case 'changeAdminPassword': need(admin); return changeAdminPassword(req.current, req.next);
     case 'setStaffPassword':    need(admin); return setStaffPassword(req.next);
     case 'importAll':     need(admin); return importAll(req.data, req.staffPassword);
+    case 'syncPlan':      need(admin); return syncPlan();
+    case 'planInfo':      need(admin); return planInfo();
+    case 'setPlanUrl':    need(admin); if (req.url && !/^https:\/\/script\.google\.com\//.test(req.url)) throw new Error('연간 계획 앱의 /exec 주소를 넣어 주세요'); props().setProperty('PLAN_URL', String(req.url || '').trim()); return planInfo();
   }
   throw new Error('알 수 없는 요청이에요: ' + a);
 }
@@ -178,7 +186,8 @@ function bootstrap() {
     menu: readAll('Menu').map(function (m) { return { name: m.name, e: m.icon, sub: m.sub, url: m.url }; }),
     depts: readAll('Depts'),
     apps: readAll('Apps').map(function (a) { a.id = String(a.id); return a; }),
-    events: readAll('Events').map(function (e) { e.id = String(e.id); e.time = timeStr(e.time); return e; })
+    events: readAll('Events').map(function (e) { e.id = String(e.id); e.time = timeStr(e.time); if (isPlanEvent(e)) e.plan = true; return e; }),
+    planUrl: planUrl()
   };
 }
 function timeStr(t) {
@@ -280,6 +289,82 @@ function setup() {
   sheet('Events').getRange('C:E').setNumberFormat('@');
   secret();
   Logger.log('준비 완료. 웹 앱으로 배포한 뒤 사이트에서 ⚙️ 관리자(처음 비밀번호 5678)로 들어가세요.');
+}
+
+/* ───────── 연간 교육활동 계획 연동 ───────── */
+function planUrl() { return props().getProperty('PLAN_URL') || PLAN_URL_DEFAULT; }
+function planInfo() {
+  var p = props(), last = p.getProperty('PLAN_LAST');
+  var hasTrigger = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'syncPlanTrigger'; });
+  return { url: planUrl(), last: last ? JSON.parse(last) : null, auto: hasTrigger };
+}
+function ymdStr(d) { return Utilities.formatDate(d, 'Asia/Seoul', 'yyyy-MM-dd'); }
+function planCat(t) {
+  if (/공동체|전학공|회의|협의|위원회|간담회/.test(t)) return 'meet';
+  if (/연수|출장|컨설팅/.test(t)) return 'train';
+  if (/제출|마감|완료|입력|점검|작성|조사/.test(t)) return 'due';
+  if (/방학|휴업|개학|졸업식|입학|종업|시업|재량|공휴|시수조정/.test(t)) return 'school';
+  if (/학생|체험|발표|운동회|축제|현장|English|교실|캠프|대회|공연|선거|학습|돌봄|예비소집|수업/.test(t)) return 'student';
+  return 'school';
+}
+/* 이번 학년도(3월 1일 ~ 다음 해 2월 말) 날짜를 모두 읽어 옴 */
+function readPlan() {
+  var now = new Date(), y = +Utilities.formatDate(now, 'Asia/Seoul', 'yyyy'), m = +Utilities.formatDate(now, 'Asia/Seoul', 'M');
+  var sy = m >= 3 ? y : y - 1, days = [];
+  for (var d = new Date(sy, 2, 1, 12); d < new Date(sy + 1, 2, 1, 12); d.setDate(d.getDate() + 1)) days.push(ymdStr(d));
+  var base = planUrl() + '?action=date&date=', evs = [], bad = 0;
+  for (var i = 0; i < days.length; i += 40) {
+    var chunk = days.slice(i, i + 40);
+    var res = UrlFetchApp.fetchAll(chunk.map(function (ds) { return { url: base + ds, muteHttpExceptions: true, followRedirects: true }; }));
+    res.forEach(function (r, k) {
+      try { var j = JSON.parse(r.getContentText()); (j.events || []).forEach(function (e) { e.date = e.date || chunk[k]; evs.push(e); }); }
+      catch (err) { bad++; }
+    });
+  }
+  if (bad > days.length / 2) throw new Error('연간 계획 앱을 읽지 못했어요 (주소나 공개 설정을 확인해 주세요)');
+  return { year: sy, events: evs, bad: bad };
+}
+function planItems(evs) {
+  evs = evs.filter(function (e) { return String(e.title || '').trim(); }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  function next(ds) { var p = ds.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2] + 1, 12); return ymdStr(d); }
+  var merged = [];
+  evs.forEach(function (e) {
+    var k = String(e.title).trim() + '|' + e.target + '|' + e.time + '|' + e.location;
+    var prev = null; for (var i = merged.length - 1; i >= 0; i--) if (merged[i].k === k && next(merged[i].end) === e.date) { prev = merged[i]; break; }
+    if (prev) prev.end = e.date; else merged.push({ k: k, start: e.date, end: e.date, e: e });
+  });
+  return merged.map(function (m) {
+    var e = m.e, raw = String(e.time || '').replace(/\s+/g, ' ').trim(), tm = raw.match(/(\d{1,2}):(\d{2})/);
+    var memo = [e.target && '대상: ' + e.target, raw && '일시: ' + raw, e.location && '장소: ' + e.location, e.manager && '담당: ' + e.manager, e.weekly && '주간운영: ' + e.weekly, PLAN_MARK].filter(Boolean).join('\n');
+    return { title: clip(e.title, 60), start: m.start, end: m.end, time: tm ? ('0' + tm[1]).slice(-2) + ':' + tm[2] : '', cat: planCat(e.title), memo: clip(memo, 300) };
+  });
+}
+function isPlanEvent(o) { return o.owner === PLAN_OWNER || String(o.memo || '').indexOf(PLAN_MARK) >= 0; }
+/* 계획에서 온 일정만 지우고 새로 씀. 선생님이 직접 등록한 일정은 그대로 */
+function syncPlan() {
+  var plan = readPlan(), items = planItems(plan.events);
+  var lock = LockService.getScriptLock(); lock.waitLock(30000);
+  var kept, before;
+  try {
+    var cur = readAll('Events'); before = cur.filter(isPlanEvent).length;
+    kept = cur.filter(function (o) { return !isPlanEvent(o); });
+    var stamp = new Date();
+    var rows = kept.concat(items.map(function (x, i) {
+      return { id: 'Y' + x.start.replace(/-/g, '') + '-' + i, title: x.title, start: x.start, end: x.end, time: x.time, cat: x.cat, memo: x.memo, owner: PLAN_OWNER, created: stamp, updated: stamp };
+    }));
+    var sh = sheet('Events'); sh.getRange('C:E').setNumberFormat('@');
+    writeTable('Events', rows);
+  } finally { lock.releaseLock(); }
+  var info = { at: Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm'), count: items.length, removed: before, kept: kept.length, year: plan.year };
+  props().setProperty('PLAN_LAST', JSON.stringify(info));
+  return info;
+}
+/* 1시간마다 자동으로 맞춤 (편집기에서 setupPlanSync 를 한 번 실행) */
+function syncPlanTrigger() { syncPlan(); }
+function setupPlanSync() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'syncPlanTrigger') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('syncPlanTrigger').timeBased().everyHours(1).create();
+  Logger.log(JSON.stringify(syncPlan()));
 }
 
 /* 기존 사이트에서 받아 온 자료 전체를 이 시트에 기록 (관리자 화면 ‘기존 자료 가져오기’) */
