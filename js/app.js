@@ -230,9 +230,26 @@ function boot(){
 function notices(){
   var n=S.settings.notices;
   if(typeof n==='string'){try{n=JSON.parse(n)}catch(e){n=null}}
-  if(Array.isArray(n)&&n.length) return n.filter(function(x){return x&&x.text&&x.show!==false}).map(function(x){return x.text});
-  return S.settings.noticeText&&S.settings.showNotice!==false?[S.settings.noticeText]:[];
+  if(Array.isArray(n)&&n.length) return n.filter(function(x){return x&&x.text&&x.show!==false});
+  return S.settings.noticeText&&S.settings.showNotice!==false?[{text:S.settings.noticeText}]:[];
 }
+/* 공지: 제목만 보이고, 누르면 내용 창이 열림 */
+function noticeList(ns){
+  return ns.map(function(x,i){return '<button class="nt" type="button" data-nt="'+i+'"><span class="nt-t">'+esc(x.text)+'</span>'+(x.date?'<small>'+esc(fmtNoticeDate(x.date))+'</small>':'')+'<em aria-hidden="true">›</em></button>'}).join('');
+}
+function fmtNoticeDate(d){var p=String(d).split('-');return p.length===3?(+p[1])+'.'+(+p[2]):d}
+function bindNotices(root){
+  var ns=notices();
+  root.querySelectorAll('[data-nt]').forEach(function(b){b.onclick=function(){document.querySelectorAll('.pop').forEach(function(p){p.hidden=true});openNotice(ns[+b.getAttribute('data-nt')])}});
+}
+function openNotice(x){
+  if(!x) return;
+  var body=String(x.body||'').trim();
+  modal('<h3 class="nt-h">📢 '+esc(x.text)+'</h3>'+(x.date?'<p class="nt-d">'+esc(x.date)+'</p>':'')
+    +'<div class="nt-body">'+(body?linkify(esc(body)).replace(/\n/g,'<br>'):'<span class="empty">자세한 내용이 없는 공지예요.</span>')+'</div>'
+    +'<div class="mf-foot">'+(isAdmin()?'<a class="btn" href="#admin/basic" data-close>⚙️ 공지 편집</a>':'')+'<span class="sp"></span><button class="btn btn-primary" data-close>닫기</button></div>');
+}
+function linkify(h){return h.replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>')}
 
 /* ───────── 왼쪽 메뉴 ───────── */
 function buildDeptNav(){
@@ -300,7 +317,7 @@ function evLabel(e){return (e.time?e.time+' ':'')+e.title}
 function renderCalendar(m){
   var y=S.ym.y, mo=S.ym.m, h='';
   var ns=notices();
-  if(ns.length) h+='<div class="notice"><b>📢 공지</b><div>'+ns.map(esc).join('<br>')+'</div></div>';
+  if(ns.length) h+='<div class="notice"><b>📢 공지</b><div class="nt-list">'+noticeList(ns)+'</div></div>';
   h+='<div class="cal-head"><button class="btn" id="prevM" aria-label="이전 달">‹</button><h2>'+y+'년 '+(mo+1)+'월</h2><button class="btn" id="nextM" aria-label="다음 달">›</button><button class="btn" id="todayM">오늘</button><span class="sp"></span>'
     +'<button class="btn '+(S.expand?'':'btn-on')+'" id="compact">간략히 보기</button><button class="btn '+(S.expand?'btn-on':'')+'" id="expand">전체 펼치기</button><button class="btn btn-primary" id="addEv">+ 일정 등록</button></div>';
   h+='<div class="legend">'+CATS.map(function(c){return '<button class="lg'+(S.hide[c.k]?' off':'')+'" data-cat="'+c.k+'" title="눌러서 보이기/숨기기"><i class="d-'+c.k+'"></i>'+c.n+'</button>'}).join('')
@@ -340,6 +357,7 @@ function renderCalendar(m){
   }
   h+='</div>';
   m.innerHTML=h;
+  bindNotices(m);
   $('prevM').onclick=function(){S.ym.m--;if(S.ym.m<0){S.ym.m=11;S.ym.y--}renderCalendar(m)};
   $('nextM').onclick=function(){S.ym.m++;if(S.ym.m>11){S.ym.m=0;S.ym.y++}renderCalendar(m)};
   $('todayM').onclick=function(){var t=new Date();S.ym={y:t.getFullYear(),m:t.getMonth()};renderCalendar(m)};
@@ -642,14 +660,27 @@ function rowsUI(body,opt){
 }
 function admBasic(body){
   var n=S.settings.notices; if(typeof n==='string'){try{n=JSON.parse(n)}catch(e){n=[]}} if(!Array.isArray(n))n=S.settings.noticeText?[{text:S.settings.noticeText,show:S.settings.showNotice!==false}]:[];
-  rowsUI(body,{title:'📢 공지사항',desc:'업무달력 위와 🔔에 보여요. 체크를 풀면 숨겨져요.',cols:[{k:'text',ph:'공지 내용'}],chk:{k:'show',l:'보이기'},list:n,blank:{text:'',show:true},
-    onSave:function(list,b){busy(b);api('updateSettings',{settings:{notices:list.filter(function(x){return x.text})}}).then(function(){return admReload('공지를 저장했어요')}).catch(admErr(b))},
-    extra:'<div class="adm-card"><h3>🏫 기본 정보</h3><p>화면 위·아래에 표시되는 정보예요.</p><div class="adm-rows">'
+  var list=n.map(function(x){return{text:x.text||'',body:x.body||'',date:x.date||'',show:x.show!==false}});
+  function draw(){
+    body.innerHTML='<div class="adm-card"><h3>📢 공지사항</h3><p>업무달력 위와 🔔에는 <b>제목</b>만 보이고, 누르면 <b>내용</b>이 열려요. 체크를 풀면 숨겨져요.</p><div class="adm-rows" id="ntRows">'
+      +list.map(function(x,i){return '<div class="nt-edit" data-i="'+i+'">'
+        +'<div class="adm-row"><input class="inp" data-k="text" value="'+esc(x.text)+'" placeholder="공지 제목" maxlength="80"><input class="inp sm" type="date" data-k="date" value="'+esc(x.date)+'" aria-label="날짜"><label class="chk" style="margin:0"><input type="checkbox" data-c="show"'+(x.show?' checked':'')+'> 보이기</label>'
+        +'<button class="mini" data-mv="-1" aria-label="위로">↑</button><button class="mini" data-mv="1" aria-label="아래로">↓</button><button class="mini" data-rm aria-label="삭제">✕</button></div>'
+        +'<textarea class="inp" data-k="body" rows="3" placeholder="공지 내용 (누르면 보이는 자세한 내용 · 링크도 넣을 수 있어요)">'+esc(x.body)+'</textarea></div>'}).join('')
+      +(list.length?'':'<div class="empty">공지가 없어요</div>')+'</div>'
+      +'<div class="adm-foot"><button class="btn" id="ntAdd">+ 공지 추가</button><span class="sp"></span><button class="btn btn-primary" id="ntSave">저장</button></div></div>'
+      +'<div class="adm-card"><h3>🏫 기본 정보</h3><p>화면 위·아래에 표시되는 정보예요.</p><div class="adm-rows">'
       +'<label class="fl"><span>학교 이름</span><input class="inp" id="bSchool" value="'+esc(S.settings.schoolName||'')+'"></label>'
       +'<label class="fl"><span>문의 (화면 맨 아래)</span><input class="inp" id="bContact" value="'+esc(S.settings.adminContact||'')+'" placeholder="예: 수석교사"></label></div>'
-      +'<div class="adm-foot"><button class="btn btn-primary" id="bSave">저장</button></div></div>',
-    after:function(){$('bSave').onclick=function(){var b=this;busy(b);api('updateSettings',{settings:{schoolName:$('bSchool').value.trim()||'율포초등학교',adminContact:$('bContact').value.trim()}}).then(function(){return admReload('기본 정보를 저장했어요')}).catch(admErr(b))}}
-  });
+      +'<div class="adm-foot"><button class="btn btn-primary" id="bSave">저장</button></div></div>';
+    body.querySelectorAll('[data-rm]').forEach(function(b){b.onclick=function(){pull();list.splice(+b.closest('.nt-edit').getAttribute('data-i'),1);draw()}});
+    body.querySelectorAll('[data-mv]').forEach(function(b){b.onclick=function(){pull();var i=+b.closest('.nt-edit').getAttribute('data-i'),j=i+(+b.getAttribute('data-mv'));if(j<0||j>=list.length)return;var t=list[i];list[i]=list[j];list[j]=t;draw()}});
+    $('ntAdd').onclick=function(){pull();list.unshift({text:'',body:'',date:todayStr(),show:true});draw();body.querySelector('.nt-edit [data-k=text]').focus()};
+    $('ntSave').onclick=function(){pull();var b=this;busy(b);api('updateSettings',{settings:{notices:list.filter(function(x){return x.text})}}).then(function(){return admReload('공지를 저장했어요')}).catch(admErr(b))};
+    $('bSave').onclick=function(){var b=this;busy(b);api('updateSettings',{settings:{schoolName:$('bSchool').value.trim()||'율포초등학교',adminContact:$('bContact').value.trim()}}).then(function(){return admReload('기본 정보를 저장했어요')}).catch(admErr(b))};
+  }
+  function pull(){body.querySelectorAll('.nt-edit').forEach(function(r){var i=+r.getAttribute('data-i');r.querySelectorAll('[data-k]').forEach(function(inp){list[i][inp.getAttribute('data-k')]=inp.value.trim()});r.querySelectorAll('[data-c]').forEach(function(inp){list[i][inp.getAttribute('data-c')]=inp.checked})})}
+  draw();
 }
 function admMenu(body){
   rowsUI(body,{title:'📌 주요 메뉴',desc:'모든 선생님의 ‘주요 메뉴’와 업무 바로가기에 보여요. 아이콘은 이모지 하나를 넣어 주세요.',
@@ -805,7 +836,8 @@ function admImport(body){
 function buildBell(){
   var ns=notices();
   $('bellDot').hidden=!ns.length;
-  $('bellPop').innerHTML='<h4>📢 공지사항</h4>'+(ns.length?ns.map(function(n){return '<div class="row-n">'+esc(n)+'</div>'}).join(''):'<div class="empty">공지사항이 없어요</div>');
+  $('bellPop').innerHTML='<h4>📢 공지사항</h4>'+(ns.length?'<div class="nt-list">'+noticeList(ns)+'</div>':'<div class="empty">공지사항이 없어요</div>');
+  bindNotices($('bellPop'));
 }
 function buildMe(){
   $('mePop').innerHTML='<h4>'+esc(S.me||'선생님')+'</h4>'
