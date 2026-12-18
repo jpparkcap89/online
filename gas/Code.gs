@@ -132,7 +132,7 @@ function sheet(name) {
 function readAll(name) {
   var sh = sheet(name), v = sh.getDataRange().getValues(), head = v.shift();
   return v.filter(function (r) { return r.join('') !== ''; }).map(function (r) {
-    var o = {}; head.forEach(function (h, i) { o[h] = r[i] instanceof Date ? fmtDate(r[i]) : r[i]; }); return o;
+    var o = {}; head.forEach(function (h, i) { o[h] = r[i] instanceof Date ? (h === 'time' ? timeStr(r[i]) : fmtDate(r[i])) : r[i]; }); return o;
   });
 }
 function fmtDate(d) { return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
@@ -227,6 +227,7 @@ function saveEvent(it, who, isNew) {
   var lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
     var sh = sheet('Events'), head = SHEETS.Events;
+    sh.getRange('C:E').setNumberFormat('@');
     if (isNew) { o.created = new Date(); appendObj('Events', o); }
     else {
       var r = findRow('Events', o.id); if (!r) throw new Error('일정을 찾을 수 없어요');
@@ -234,7 +235,7 @@ function saveEvent(it, who, isNew) {
       o.created = cur[head.indexOf('created')]; if (!o.owner) o.owner = cur[head.indexOf('owner')];
       sh.getRange(r, 1, 1, head.length).setValues([head.map(function (h) { return o[h] == null ? '' : o[h]; })]);
     }
-    sh.getRange(2, 3, Math.max(1, sh.getLastRow() - 1), 2).setNumberFormat('@'); // 날짜는 글자로 보관
+    sh.getRange('C:E').setNumberFormat('@'); // 날짜·시각은 글자로 보관
   } finally { lock.releaseLock(); }
   o.created = ''; o.updated = '';
   return o;
@@ -271,7 +272,7 @@ function setup() {
     ['교무실','교실 · 지원','🏫'],['급식실','교실 · 지원','🍱'],['도서실','교실 · 지원','📖'],['보건실','교실 · 지원','🩺'],['수석교사','교실 · 지원','🎓'],
     ['연구학교','교실 · 지원','🔬'],['율포방송국','교실 · 지원','🎬'],['행정실','교실 · 지원','🏛️']
   ].map(function (d) { return { name: d[0], group: d[1], icon: d[2], color: '' }; }));
-  sheet('Events').getRange('C:D').setNumberFormat('@');
+  sheet('Events').getRange('C:E').setNumberFormat('@');
   secret();
   Logger.log('준비 완료. 웹 앱으로 배포한 뒤 사이트에서 ⚙️ 관리자(처음 비밀번호 5678)로 들어가세요.');
 }
@@ -286,7 +287,7 @@ function importAll(d, staffPw) {
     if (d.depts && d.depts.length) writeTable('Depts', d.depts.map(function (x) { return { name: clip(x.name, 30), group: clip(x.group, 20), icon: x.icon || '📌', color: x.color || '' }; }));
     if (d.settings) updateSettings(d.settings);
     if (Array.isArray(d.events) && d.events.length) writeTable('Events', d.events.map(function (e) { return { id: String(e.id || newId('E')), title: clip(e.title, 60), start: e.start, end: e.end || e.start, time: e.time || '', cat: e.cat || 'work', memo: clip(e.memo, 300), owner: e.owner || '', created: '', updated: '' }; }));
-    sheet('Events').getRange('C:D').setNumberFormat('@');
+    sheet('Events').getRange('C:E').setNumberFormat('@');
   } finally { lock.releaseLock(); }
   if (staffPw) setStaffPassword(staffPw);
   return { ok: true, counts: { apps: d.apps.length, menu: (d.menu || []).length, depts: (d.depts || []).length, events: (d.events || []).length } };
