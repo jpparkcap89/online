@@ -274,3 +274,48 @@ textarea.inp{height:auto;padding:10px 12px;resize:vertical}
 .adm-table td.t{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .adm-ok{color:#1f7a4d;font-size:13px;margin:8px 0 0}
 .row .adm-act{display:flex;gap:2px}
+
+/* ═════ 기다림 애니메이션 (Lucian UX/UI) ═════ */
+.ux,.ux *,.ux *::before,.ux *::after{box-sizing:border-box}
+.ux{--ux-ease:cubic-bezier(.2,.8,.2,1);--ux-accent:var(--green);--ux-surface-3:rgba(47,125,79,.14);--ux-mint:#2fb57a;font-family:var(--font);-webkit-font-smoothing:antialiased}
+
+/* Lucian UX/UI Prompt #256 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#256
+   숫자가 차오른 뒤 걷히는 로딩 화면 → 로그인·자료 불러오기용 전체 화면으로 옮김 */
+.u256{position:fixed;inset:0;z-index:200;overflow:hidden;color:#F4F1EA;pointer-events:auto}
+.u256[hidden]{display:none}
+.u256-ld{position:absolute;inset:0;z-index:2;pointer-events:none}
+.u256-hf{position:absolute;left:0;right:0;height:50.5%;background:#173d28;transition:transform .9s cubic-bezier(.76,0,.24,1)}
+.u256-hf.u256-a{top:0}
+.u256-hf.u256-b{bottom:0}
+.u256.is-open{pointer-events:none}
+.u256.is-open .u256-a{transform:translateY(-101%)}
+.u256.is-open .u256-b{transform:translateY(101%)}
+.u256-ct{position:absolute;left:max(28px,6vw);right:max(28px,6vw);bottom:max(34px,8vh);color:#F4F1EA;transition:opacity .3s}
+.u256.is-open .u256-ct{opacity:0}
+.u256-ct small{display:block;font-size:15px;font-weight:700;color:#a9c7b4}
+.u256-n{font-size:clamp(84px,16vw,180px);line-height:.9;font-weight:900;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.u256-n i{font-style:normal;font-size:.32em;margin-left:4px;vertical-align:top}
+.u256-br{margin-top:16px;height:3px;background:rgba(244,241,234,.18)}
+.u256-br i{display:block;height:100%;width:0;background:#F4F1EA}
+.u256-bn{position:absolute;left:max(28px,6vw);top:max(26px,5vh);display:flex;align-items:center;gap:10px;color:#F4F1EA;font-size:17px;font-weight:900;transition:opacity .3s}
+.u256-bn span{width:34px;height:34px;border-radius:10px;background:#F4F1EA;color:#173d28;display:grid;place-items:center;font-size:16px}
+.u256.is-open .u256-bn{opacity:0}
+.u256.is-snap *{transition:none!important}
+@media (prefers-reduced-motion: reduce){.u256-hf{transition:none}}
+
+/* Lucian UX/UI Prompt #083 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#083
+   대기에서 진행으로 바뀌는 막대 → 저장·불러오기 때 화면 맨 위 가는 막대로 옮김 */
+.u083{position:fixed;left:0;right:0;top:0;z-index:150;pointer-events:none;opacity:0;transition:opacity .3s}
+.u083.is-on{opacity:1}
+.u083-trk{position:relative;height:4px;background:var(--ux-surface-3);overflow:hidden}
+.u083-seg{position:absolute;top:0;bottom:0;border-radius:inherit;background:var(--ux-accent);transition:opacity .4s}
+.u083-seg.a{animation:u083-a 1.6s cubic-bezier(.65,.05,.35,1) infinite}
+.u083-seg.b{animation:u083-b 1.6s cubic-bezier(.25,.6,.4,1) .55s infinite}
+@keyframes u083-a{0%{left:-35%;right:100%}60%{left:100%;right:-90%}100%{left:100%;right:-90%}}
+@keyframes u083-b{0%{left:-200%;right:100%}60%{left:107%;right:-8%}100%{left:107%;right:-8%}}
+.u083-fill{position:absolute;left:0;top:0;bottom:0;width:100%;border-radius:inherit;background:var(--ux-accent);transform-origin:0 50%;transform:scaleX(var(--p,0));opacity:0;transition:transform .5s var(--ux-ease),opacity .3s,background-color .4s}
+.u083.is-det .u083-seg{opacity:0}
+.u083.is-det .u083-fill{opacity:1}
+.u083.is-done .u083-fill{background:var(--ux-mint)}
+@media (prefers-reduced-motion: reduce){.u083-seg.a,.u083-seg.b{animation-duration:3.2s}}
+@media print{.u256,.u083{display:none!important}}

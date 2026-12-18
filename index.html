@@ -73,6 +73,18 @@
 
 <footer class="foot" id="foot"></footer>
 
+<!-- 기다림 애니메이션: Lucian UX/UI Prompt #256 · #083 · MIT License (c) 2026 Seokwoooo -->
+<div class="ux u256" id="bigLoad" hidden>
+  <div class="u256-ld" role="progressbar" aria-label="불러오는 중" aria-valuemin="0" aria-valuemax="100">
+    <div class="u256-hf u256-a"></div><div class="u256-hf u256-b"></div>
+    <div class="u256-bn"><span>율</span>율포초 온라인 교무실</div>
+    <div class="u256-ct"><small id="bigLoadTxt">불러오는 중</small><div class="u256-n"><span>0</span><i>%</i></div><div class="u256-br"><i></i></div></div>
+  </div>
+</div>
+<div class="ux u083" id="topLoad" aria-hidden="true">
+  <div class="u083-trk"><span class="u083-seg a"></span><span class="u083-seg b"></span><span class="u083-fill"></span></div>
+</div>
+
 <!-- 모달 -->
 <div class="modal" id="modal" hidden><div class="modal-card" role="dialog" aria-modal="true" id="modalCard"></div></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>

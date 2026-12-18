@@ -69,10 +69,65 @@ function fmtDate(s){var d=parse(s);return (d.getMonth()+1)+'.'+d.getDate()+' '+W
 function ddLabel(s){var n=diffDays(todayStr(),s);return n===0?'오늘 마감':n>0?'D-'+n:'D+'+(-n)}
 function ddClass(s){var n=diffDays(todayStr(),s);return n===0?'dd today':n<0?'dd over':'dd'}
 
+
+/* ───────── 기다림 애니메이션 (Lucian UX/UI Prompt #256 · #083 · MIT License (c) 2026 Seokwoooo) ─────────
+   Big: 로그인·자료 불러오기처럼 오래 걸릴 때 화면 전체에서 숫자가 차오르다가 위아래로 갈라져 걷힘
+   Top: 저장·고치기처럼 짧을 때 화면 맨 위 가는 막대 (기다리는 동안 조각이 흐르다 끝나면 차오름) */
+var RM=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+var Big=(function(){
+  var root=$('bigLoad'), ld=root.querySelector('.u256-ld'), n=root.querySelector('.u256-n span'), bar=root.querySelector('.u256-br i'), txt=$('bigLoadTxt');
+  var v=0, t=0, hideT=0, on=false;
+  function set(x){v=x;n.textContent=x;bar.style.width=x+'%';ld.setAttribute('aria-valuenow',x)}
+  function start(label){
+    txt.textContent=label||'불러오는 중';
+    if(on) return; on=true;
+    clearTimeout(t); clearTimeout(hideT);
+    root.classList.add('is-snap'); root.classList.remove('is-open'); root.hidden=false; void root.offsetWidth; root.classList.remove('is-snap');
+    set(0);
+    (function step(){
+      /* 실제 응답을 모르니 고르지 않게 차오르다 90 근처에서 천천히 기다림 */
+      if(!on) return;
+      var cap=90, inc=Math.random()<0.18?0:2+Math.floor(Math.random()*(v>80?4:9));
+      if(v>=60) inc=Math.random()<0.5?0:1;
+      set(Math.min(cap,v+inc));
+      t=setTimeout(step, v>=60?(220+Math.random()*380):(Math.random()<0.12?260:45));
+    })();
+  }
+  function label(l){txt.textContent=l}
+  function done(){
+    if(!on) return; on=false; clearTimeout(t);
+    if(RM){set(100);root.classList.add('is-open');hideT=setTimeout(function(){root.hidden=true},300);return}
+    (function step(){
+      set(Math.min(100,v+2+Math.floor(Math.random()*(v>80?4:9))));
+      if(v<100) t=setTimeout(step,30);
+      else t=setTimeout(function(){root.classList.add('is-open');hideT=setTimeout(function(){root.hidden=true},950)},300);
+    })();
+  }
+  function fail(){on=false;clearTimeout(t);clearTimeout(hideT);root.hidden=true}
+  return {start:start,label:label,done:done,fail:fail,active:function(){return on}};
+})();
+var Top=(function(){
+  var root=$('topLoad'), fill=root.querySelector('.u083-fill'), cnt=0, t=0;
+  function begin(){
+    if(Big.active()) return false;
+    cnt++; clearTimeout(t);
+    if(cnt===1){root.classList.remove('is-det','is-done');fill.style.setProperty('--p',0);root.classList.add('is-on')}
+    return true;
+  }
+  function end(){
+    cnt=Math.max(0,cnt-1); if(cnt) return;
+    root.classList.add('is-det'); void fill.offsetWidth; fill.style.setProperty('--p',1);
+    t=setTimeout(function(){root.classList.add('is-done');t=setTimeout(function(){root.classList.remove('is-on')},450)},450);
+  }
+  return {begin:begin,end:end};
+})();
+function bigWait(label,p){Big.start(label);return p.then(function(r){Big.done();return r},function(e){Big.fail();throw e})}
+
 /* ───────── 서버 ───────── */
 function api(action,data){
+  var tb=Top.begin();
   return fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:action,token:S.token},data||{}))})
-    .then(function(r){return r.json()}).then(function(j){if(j.error)throw j;return j});
+    .then(function(r){return r.json()}).then(function(j){if(tb)Top.end();if(j.error)throw j;return j},function(e){if(tb)Top.end();throw e});
 }
 function loadLive(){
   return api('bootstrap').then(function(j){
@@ -95,21 +150,22 @@ function initGate(){
     var pw=$('gPw').value, go=$('gGo');
     if(!pw){$('gErr').textContent='비밀번호를 입력해 주세요';return}
     go.disabled=true; go.textContent='확인 중…'; $('gErr').textContent='';
+    Big.start('교직원 확인 중');
     fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'login',password:pw,name:$('gName').value.trim()})})
       .then(function(r){return r.json()})
       .then(function(j){
         go.disabled=false; go.textContent='입장하기';
-        if(!j.token){$('gErr').textContent=j.message||'비밀번호가 맞지 않아요';return}
+        if(!j.token){Big.fail();$('gErr').textContent=j.message||'비밀번호가 맞지 않아요';return}
         S.token=j.token; S.role=j.role||'staff'; store.set('token',{t:j.token,exp:j.exp,role:S.role});
         S.me=$('gName').value.trim()||S.me; store.set('me',S.me);
         enter(loadLive()); if(S.role==='admin') toast('관리자로 입장했어요 (⚙️에서 관리)');
-      }).catch(function(){go.disabled=false;go.textContent='입장하기';$('gErr').textContent='서버에 연결하지 못했어요'});
+      }).catch(function(){Big.fail();go.disabled=false;go.textContent='입장하기';$('gErr').textContent='서버에 연결하지 못했어요'});
   });
-  $('gDemo').addEventListener('click',function(){loadDemo();enter(Promise.resolve())});
+  $('gDemo').addEventListener('click',function(){loadDemo();$('gate').hidden=true;boot()});
 }
 function enter(p){
-  $('gate').hidden=true;
-  p.then(boot).catch(function(){store.set('token',null);$('gate').hidden=false;$('gErr').textContent='로그인이 만료됐어요. 다시 입장해 주세요'});
+  Big.start('자료 불러오는 중'); Big.label('자료 불러오는 중');
+  p.then(function(){$('gate').hidden=true;boot();Big.done()}).catch(function(){Big.fail();store.set('token',null);S.token='';S.role='';$('gate').hidden=false;$('gErr').textContent='로그인이 만료됐어요. 다시 입장해 주세요'});
 }
 function logout(){store.set('token',null);location.hash='';location.reload()}
 function isAdmin(){return S.role==='admin'&&!S.demo}
@@ -123,14 +179,16 @@ function adminLogin(){
     $('adF').onsubmit=function(e){
       e.preventDefault(); var pw=$('adPw').value; if(!pw){$('adErr').textContent='비밀번호를 입력해 주세요';return}
       $('adGo').disabled=true; $('adGo').textContent='확인 중…';
+      var gateOpen=!$('gate').hidden; closeModal(); Big.start('관리자 확인 중');
       fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'login',admin:true,password:pw,name:S.me||($('gName')&&$('gName').value.trim())||''})})
         .then(function(r){return r.json()}).then(function(j){
-          if(!j.token||j.role!=='admin'){$('adGo').disabled=false;$('adGo').textContent='로그인';$('adErr').textContent=j.message||'비밀번호가 맞지 않아요';return}
+          if(!j.token||j.role!=='admin'){Big.fail();adminLogin();$('adErr').textContent=j.message||'비밀번호가 맞지 않아요';return}
           S.token=j.token; S.role='admin'; S.demo=false; store.set('token',{t:j.token,exp:j.exp,role:'admin'});
-          closeModal(); location.hash='#admin';
-          if(!$('gate').hidden) enter(loadLive()); else loadLive().then(boot);
+          location.hash='#admin';
+          if(gateOpen) enter(loadLive());
+          else {Big.label('자료 불러오는 중');loadLive().then(function(){boot();Big.done()}).catch(function(){Big.fail();toast('자료를 불러오지 못했어요')})}
           toast('관리자로 로그인했어요');
-        }).catch(function(){$('adGo').disabled=false;$('adGo').textContent='로그인';$('adErr').textContent='서버에 연결하지 못했어요'});
+        }).catch(function(){Big.fail();adminLogin();$('adErr').textContent='서버에 연결하지 못했어요'});
     };
   });
 }
@@ -692,6 +750,7 @@ function admImport(body){
   $('imLoad').onclick=function(){
     var pw=$('imPw').value; if(!pw){$('imErr').textContent='기존 사이트 교직원 비밀번호를 넣어 주세요';return}
     var b=this; busy(b,'읽어 오는 중…'); $('imErr').textContent='';
+    Big.start('기존 사이트 자료 읽어 오는 중');
     oldCall({action:'login',password:pw,name:'자료 이전'}).then(function(t){
       if(!t.token) throw {message:'기존 사이트 로그인 실패: '+(t.message||'비밀번호를 확인해 주세요')};
       return oldCall({action:'bootstrap',token:t.token});
@@ -699,17 +758,17 @@ function admImport(body){
       if(d.error) throw d;
       got={apps:d.apps||[],menu:d.menu||[],depts:d.depts||[],settings:d.settings||{},events:Array.isArray(d.events)?d.events:[]};
       $('imPrev').innerHTML='<span>읽어 온 자료<b>'+got.apps.length+'</b></span><span>메뉴<b>'+got.menu.length+'</b></span><span>부서<b>'+got.depts.length+'</b></span><span>공지<b>'+((got.settings.notices||[]).length||(got.settings.noticeText?1:0))+'</b></span>';
-      b.disabled=false; b.textContent=b.dataset.t; $('imGo').disabled=false;
-    }).catch(function(er){b.disabled=false;b.textContent=b.dataset.t;$('imErr').textContent=(er&&er.message)||'기존 사이트에 연결하지 못했어요'});
+      b.disabled=false; b.textContent=b.dataset.t; $('imGo').disabled=false; Big.done();
+    }).catch(function(er){Big.fail();b.disabled=false;b.textContent=b.dataset.t;$('imErr').textContent=(er&&er.message)||'기존 사이트에 연결하지 못했어요'});
   };
   $('imGo').onclick=function(){
     if(!got) return;
     if(!confirm('이 사이트의 자료 · 메뉴 · 부서를 기존 사이트 내용으로 바꿔 기록할까요?\n(지금 이 사이트에 있는 자료 목록은 덮어써져요)')) return;
     var b=this; busy(b,'기록하는 중…');
-    api('importAll',{data:got,staffPassword:$('imUse').checked?$('imPw').value:''}).then(function(j){
+    bigWait('이 사이트에 기록하는 중',api('importAll',{data:got,staffPassword:$('imUse').checked?$('imPw').value:''}).then(function(j){
       var c=j.counts; got=null; $('imPw').value='';
       return admReload('가져오기 완료: 자료 '+c.apps+'개 · 메뉴 '+c.menu+'개 · 부서 '+c.depts+'개');
-    }).catch(admErr(b));
+    })).catch(admErr(b));
   };
 }
 
