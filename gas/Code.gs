@@ -190,7 +190,7 @@ function addApp(it) {
     var dup = readAll('Apps').filter(function (a) { return normKey(a.url) === key; })[0];
     if (dup) throw new Error('이미 등록된 자료예요: ' + dup.title + ' (' + dup.dept + ')');
     var o = { id: newId('A'), dept: clip(it.dept, 30), cat: clip(it.cat, 30) || '기타', title: clip(it.title, 60), type: clip(it.type, 10) || 'web',
-              desc: clip(it.desc, 200), owner: clip(it.owner, 20), url: clip(it.url, 500), created: new Date() };
+              desc: clip(it.desc, 3000), owner: clip(it.owner, 20), url: clip(it.url, 500), created: new Date() };
     appendObj('Apps', o); o.created = ''; return o;
   } finally { lock.releaseLock(); }
 }
@@ -198,7 +198,7 @@ function updateApp(id, fields, admin) {
   var allowed = admin ? ['dept', 'cat', 'title', 'type', 'desc', 'owner', 'url'] : ['owner'];
   var r = findRow('Apps', id); if (!r) throw new Error('찾을 수 없어요');
   var sh = sheet('Apps'), head = SHEETS.Apps;
-  Object.keys(fields || {}).forEach(function (k) { if (allowed.indexOf(k) >= 0) sh.getRange(r, head.indexOf(k) + 1).setValue(clip(fields[k], 500)); });
+  Object.keys(fields || {}).forEach(function (k) { if (allowed.indexOf(k) >= 0) sh.getRange(r, head.indexOf(k) + 1).setValue(clip(fields[k], 3000)); });
   return { ok: true };
 }
 function inspect(url) {
@@ -281,7 +281,7 @@ function importAll(d, staffPw) {
   if (!d || !Array.isArray(d.apps)) throw new Error('가져올 자료가 없어요');
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
-    writeTable('Apps', d.apps.map(function (a) { return { id: String(a.id || newId('A')), dept: clip(a.dept, 30), cat: clip(a.cat, 30), title: clip(a.title, 100), type: clip(a.type, 10), desc: clip(a.desc, 300), owner: clip(a.owner, 30), url: clip(a.url, 1000), created: '' }; }));
+    writeTable('Apps', d.apps.map(function (a) { return { id: String(a.id || newId('A')), dept: clip(a.dept, 30), cat: clip(a.cat, 30), title: clip(a.title, 100), type: clip(a.type, 10), desc: clip(a.desc, 3000), owner: clip(a.owner, 30), url: clip(a.url, 1000), created: '' }; }));
     writeTable('Menu', (d.menu || []).map(function (m) { return { name: clip(m.name, 30), icon: m.e || m.icon || '🔗', sub: clip(m.sub, 60), url: clip(m.url, 1000) }; }));
     if (d.depts && d.depts.length) writeTable('Depts', d.depts.map(function (x) { return { name: clip(x.name, 30), group: clip(x.group, 20), icon: x.icon || '📌', color: x.color || '' }; }));
     if (d.settings) updateSettings(d.settings);
