@@ -1,5 +1,6 @@
 /* 율포초 온라인 교무실 – 업무달력형 화면
-   - 부서별 자료 · 공지 · 주요 메뉴: 기존 사이트와 같은 구글 Apps Script 서버에서 불러옴
+   - 부서별 자료 · 공지 · 주요 메뉴 · 학교 일정: 이 사이트 전용 구글 Apps Script 서버(‘온라인 교무실’ 시트)
+   - ⚙️ 관리자: 공지 · 메뉴 · 부서 · 자료 · 비밀번호 관리, 기존 사이트 자료 가져오기
    - 업무달력 · 할 일 · 메모 · 즐겨찾기: 이 브라우저(localStorage)에 저장 */
 (function () {
 'use strict';
@@ -39,7 +40,7 @@ var store = {
   set:function(k,v){try{localStorage.setItem('yon_'+k,JSON.stringify(v))}catch(e){}}
 };
 var S = {
-  token:'', demo:false, settings:{}, menu:[], apps:[],
+  token:'', role:'', demo:false, settings:{}, menu:[], apps:[],
   me:store.get('me',''),
   events:store.get('events',null), shared:[], todos:store.get('todos',[]), memos:store.get('memos',[]),
   favs:store.get('favs',[]), recents:store.get('recents',[]), links:store.get('links',null),
@@ -87,7 +88,8 @@ function loadDemo(){
 function initGate(){
   var saved=store.get('token',null);
   $('gName').value=S.me;
-  if(API_URL&&saved&&saved.exp>Date.now()){S.token=saved.t;enter(loadLive())}
+  if(API_URL&&saved&&saved.exp>Date.now()){S.token=saved.t;S.role=saved.role||'staff';enter(loadLive())}
+  $('gGear').addEventListener('click',function(){adminLogin()});
   $('gateForm').addEventListener('submit',function(e){
     e.preventDefault();
     var pw=$('gPw').value, go=$('gGo');
@@ -98,9 +100,9 @@ function initGate(){
       .then(function(j){
         go.disabled=false; go.textContent='입장하기';
         if(!j.token){$('gErr').textContent=j.message||'비밀번호가 맞지 않아요';return}
-        S.token=j.token; store.set('token',{t:j.token,exp:j.exp});
+        S.token=j.token; S.role=j.role||'staff'; store.set('token',{t:j.token,exp:j.exp,role:S.role});
         S.me=$('gName').value.trim()||S.me; store.set('me',S.me);
-        enter(loadLive());
+        enter(loadLive()); if(S.role==='admin') toast('관리자로 입장했어요 (⚙️에서 관리)');
       }).catch(function(){go.disabled=false;go.textContent='입장하기';$('gErr').textContent='서버에 연결하지 못했어요'});
   });
   $('gDemo').addEventListener('click',function(){loadDemo();enter(Promise.resolve())});
@@ -110,6 +112,28 @@ function enter(p){
   p.then(boot).catch(function(){store.set('token',null);$('gate').hidden=false;$('gErr').textContent='로그인이 만료됐어요. 다시 입장해 주세요'});
 }
 function logout(){store.set('token',null);location.hash='';location.reload()}
+function isAdmin(){return S.role==='admin'&&!S.demo}
+
+/* ───────── 관리자 로그인 (⚙️) ───────── */
+function adminLogin(){
+  if(isAdmin()){location.hash='#admin';return}
+  modal('<h3>⚙️ 관리자 로그인</h3><form id="adF" novalidate><label class="fl"><span>관리자 비밀번호</span><input class="inp" id="adPw" type="password" autocomplete="current-password"></label>'
+    +'<p class="err" id="adErr"></p><div class="mf-foot"><button class="btn" type="button" data-close>취소</button><button class="btn btn-primary" id="adGo">로그인</button></div></form>',function(){
+    $('adPw').focus();
+    $('adF').onsubmit=function(e){
+      e.preventDefault(); var pw=$('adPw').value; if(!pw){$('adErr').textContent='비밀번호를 입력해 주세요';return}
+      $('adGo').disabled=true; $('adGo').textContent='확인 중…';
+      fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'login',admin:true,password:pw,name:S.me||($('gName')&&$('gName').value.trim())||''})})
+        .then(function(r){return r.json()}).then(function(j){
+          if(!j.token||j.role!=='admin'){$('adGo').disabled=false;$('adGo').textContent='로그인';$('adErr').textContent=j.message||'비밀번호가 맞지 않아요';return}
+          S.token=j.token; S.role='admin'; S.demo=false; store.set('token',{t:j.token,exp:j.exp,role:'admin'});
+          closeModal(); location.hash='#admin';
+          if(!$('gate').hidden) enter(loadLive()); else loadLive().then(boot);
+          toast('관리자로 로그인했어요');
+        }).catch(function(){$('adGo').disabled=false;$('adGo').textContent='로그인';$('adErr').textContent='서버에 연결하지 못했어요'});
+    };
+  });
+}
 
 /* ───────── 예시 일정 (처음 한 번만) ───────── */
 function seedEvents(){
@@ -140,6 +164,7 @@ function boot(){
   $('modePill').classList.toggle('demo',S.demo);
   $('meName').textContent=(S.me?S.me+' ':'')+'선생님';
   $('meAv').textContent=S.me?S.me.charAt(0):'율';
+  $('adminDot').hidden=!isAdmin();
   $('foot').innerHTML='© '+new Date().getFullYear()+' '+esc(st.schoolName||'율포초등학교')+' 온라인 교무실'+(st.adminContact?' · 문의: '+esc(st.adminContact):'');
   buildDeptNav(); buildBell(); buildMe(); sideToday();
   route(); renderRight();
@@ -188,12 +213,13 @@ function parseHash(){
   var h=decodeURIComponent(location.hash.replace(/^#/,''));
   if(!h||h==='calendar') return {v:'calendar'};
   if(h.indexOf('dept/')===0) return {v:'dept',d:h.slice(5)};
+  if(h.indexOf('admin')===0) return {v:'admin',t:h.split('/')[1]||'basic'};
   return {v:h};
 }
 function route(){
   var r=parseHash(), m=$('main');
   syncNav(r);
-  var f={calendar:renderCalendar,dept:renderDept,depts:renderDepts,menu:renderMenu,favs:renderFavs,recent:renderRecent,todo:renderTodo,memo:renderMemo,links:renderLinks}[r.v]||renderCalendar;
+  var f={calendar:renderCalendar,dept:renderDept,depts:renderDepts,menu:renderMenu,favs:renderFavs,recent:renderRecent,todo:renderTodo,memo:renderMemo,links:renderLinks,admin:renderAdmin}[r.v]||renderCalendar;
   f(m,r);
   window.scrollTo(0,0);
 }
@@ -414,9 +440,12 @@ function rowHTML(a){
   return '<div class="row"><span class="ticon" style="background:'+t.c+'">'+t.e+'</span>'
     +'<button class="row-main" data-go="'+esc(a.id)+'" title="새 탭에서 열기"><b>'+esc(a.title)+'</b><small>'+esc(a.dept)+' · '+esc(t.l)+(a.desc?' · '+esc(a.desc):'')+'</small></button>'
     +(ownerOk(a.owner)?'<span class="who">👤 '+esc(a.owner)+'</span>':'')
+    +(isAdmin()?'<span class="adm-act"><button class="ibtn" data-aedit="'+esc(a.id)+'" aria-label="자료 고치기" title="고치기">✏️</button><button class="ibtn" data-adel="'+esc(a.id)+'" aria-label="자료 지우기" title="지우기">🗑️</button></span>':'')
     +'<button class="ibtn fav" data-fav="'+esc(a.id)+'" aria-pressed="'+fav+'" aria-label="즐겨찾기">'+(fav?'★':'☆')+'</button></div>';
 }
 function bindGo(root){
+  root.querySelectorAll('[data-aedit]').forEach(function(b){b.onclick=function(){editApp(b.getAttribute('data-aedit'))}});
+  root.querySelectorAll('[data-adel]').forEach(function(b){b.onclick=function(){delApp(b.getAttribute('data-adel'))}});
   root.querySelectorAll('[data-go]').forEach(function(b){b.onclick=function(){openApp(b.getAttribute('data-go'))}});
   root.querySelectorAll('[data-fav]').forEach(function(b){b.onclick=function(){
     var id=b.getAttribute('data-fav'), i=S.favs.indexOf(id);
@@ -460,7 +489,7 @@ function listPage(m,icon,title,desc,list,emptyMsg){
 function renderFavs(m){listPage(m,'⭐','즐겨찾기','자료실에서 ☆를 누른 자료가 모여요 (이 브라우저에 저장)',S.favs.map(byId).filter(Boolean),'아직 즐겨찾기가 없어요. 부서별 자료실에서 ☆를 눌러 보세요.')}
 function renderRecent(m){listPage(m,'🕘','최근 본 자료','최근에 연 순서대로 20개까지 보여요',S.recents.map(byId).filter(Boolean),'자료를 열어 보면 여기에 모여요.')}
 function renderMenu(m){
-  m.innerHTML='<div class="ph"><span class="em">📌</span><div><h2>주요 메뉴</h2><p>학교 전체 교직원에게 보이는 주요 메뉴예요. 편집은 기존 관리 화면에서 할 수 있어요.</p></div></div>'
+  m.innerHTML='<div class="ph"><span class="em">📌</span><div><h2>주요 메뉴</h2><p>학교 전체 교직원에게 보이는 주요 메뉴예요.</p></div>'+(isAdmin()?'<span class="sp"></span><a class="btn" href="#admin/menu">⚙️ 메뉴 편집</a>':'')+'</div>'
     +'<div class="grid-cards">'+(S.menu.length?S.menu.map(function(x){return '<a class="gcard" href="'+esc(x.url||'#')+'" target="_blank" rel="noopener"><span class="em">'+(x.e||'🔗')+'</span><span><b>'+esc(x.name)+'</b><small>'+esc(x.sub||'바로 가기')+'</small></span></a>'}).join(''):'<div class="empty">주요 메뉴가 없어요</div>')+'</div>';
 }
 function renderLinks(m){
@@ -479,7 +508,7 @@ function renderLinks(m){
   draw();
 }
 
-/* 자료 등록 (기존 서버의 add 기능 사용) */
+/* 자료 등록 */
 function detectType(u){
   u=(u||'').toLowerCase();
   if(/docs\.google\.com\/spreadsheets/.test(u)) return 'sheet';
@@ -513,6 +542,175 @@ function openAdd(dept){
         .catch(function(er){$('aGo').disabled=false;$('aGo').textContent='등록';$('aErr').textContent=(er&&er.message)||'등록하지 못했어요'});
     };
   });
+}
+
+
+/* ═════════════ 관리자 화면 ═════════════ */
+var ADM_TABS=[['basic','📢 공지 · 기본'],['menu','📌 주요 메뉴'],['depts','🗂️ 부서'],['apps','📚 자료 관리'],['pw','🔑 비밀번호'],['import','📥 기존 자료 가져오기']];
+function admReload(msg){return loadLive().then(function(){buildDeptNav();buildBell();boot();if(msg)toast(msg)})}
+function admErr(el){return function(er){if(el){el.disabled=false;if(el.dataset.t)el.textContent=el.dataset.t}toast((er&&er.message)||'처리하지 못했어요')}}
+function busy(b,t){b.dataset.t=b.textContent;b.disabled=true;b.textContent=t||'저장 중…'}
+function renderAdmin(m,r){
+  if(!isAdmin()){m.innerHTML='<div class="ph"><span class="em">⚙️</span><div><h2>관리자</h2><p>관리자 로그인이 필요해요.</p></div><span class="sp"></span><button class="btn btn-primary" id="admIn">관리자 로그인</button></div>';$('admIn').onclick=adminLogin;return}
+  var t=r.t;
+  m.innerHTML='<div class="ph"><span class="em">⚙️</span><div><h2>관리자</h2><p>여기서 고친 내용은 이 사이트 데이터베이스(구글 시트)에 바로 저장돼 모든 선생님 화면에 보여요.</p></div><span class="sp"></span><button class="btn" id="admOut">관리자 로그아웃</button></div>'
+    +'<div class="adm-tabs">'+ADM_TABS.map(function(x){return '<button data-t="'+x[0]+'" class="'+(x[0]===t?'on':'')+'">'+x[1]+'</button>'}).join('')+'</div><div id="admBody"></div>';
+  m.querySelectorAll('.adm-tabs button').forEach(function(b){b.onclick=function(){location.hash='#admin/'+b.getAttribute('data-t')}});
+  $('admOut').onclick=function(){if(confirm('관리자에서 로그아웃할까요? 다시 입장 화면으로 돌아가요.'))logout()};
+  var body=$('admBody');
+  ({basic:admBasic,menu:admMenu,depts:admDepts,apps:admApps,pw:admPw,'import':admImport}[t]||admBasic)(body);
+}
+function rowsUI(body,opt){
+  /* opt: {title,desc,cols:[{k,ph,cls}],list,blank,onSave} */
+  var list=opt.list.map(function(x){return Object.assign({},x)});
+  function draw(){
+    body.innerHTML='<div class="adm-card"><h3>'+opt.title+'</h3><p>'+opt.desc+'</p><div class="adm-rows" id="rr">'
+      +list.map(function(x,i){return '<div class="adm-row" data-i="'+i+'">'+opt.cols.map(function(c){
+        if(c.opts) return '<select class="inp '+(c.cls||'')+'" data-k="'+c.k+'">'+c.opts.map(function(o){return '<option'+(o===x[c.k]?' selected':'')+'>'+esc(o)+'</option>'}).join('')+'</select>';
+        return '<input class="inp '+(c.cls||'')+'" data-k="'+c.k+'" value="'+esc(x[c.k]==null?'':x[c.k])+'" placeholder="'+esc(c.ph)+'">'}).join('')
+        +(opt.chk?'<label class="chk" style="margin:0"><input type="checkbox" data-c="'+opt.chk.k+'"'+(x[opt.chk.k]!==false?' checked':'')+'> '+opt.chk.l+'</label>':'')
+        +'<button class="mini" data-mv="-1" aria-label="위로">↑</button><button class="mini" data-mv="1" aria-label="아래로">↓</button><button class="mini" data-rm aria-label="삭제">✕</button></div>'}).join('')
+      +(list.length?'':'<div class="empty">항목이 없어요</div>')+'</div>'
+      +'<div class="adm-foot"><button class="btn" id="rAdd">+ 추가</button><span class="sp"></span><button class="btn btn-primary" id="rSave">저장</button></div></div>'+(opt.extra||'');
+
+    body.querySelectorAll('[data-rm]').forEach(function(b){b.onclick=function(){pull();list.splice(+b.parentNode.getAttribute('data-i'),1);draw()}});
+    body.querySelectorAll('[data-mv]').forEach(function(b){b.onclick=function(){pull();var i=+b.parentNode.getAttribute('data-i'),j=i+(+b.getAttribute('data-mv'));if(j<0||j>=list.length)return;var t=list[i];list[i]=list[j];list[j]=t;draw()}});
+    $('rAdd').onclick=function(){pull();list.push(Object.assign({},opt.blank));draw();var r=body.querySelectorAll('.adm-row');var inp=r[r.length-1]&&r[r.length-1].querySelector('.inp:not(.ic)');if(inp)inp.focus()};
+    $('rSave').onclick=function(){pull();opt.onSave(list,this)};
+    if(opt.after) opt.after(body);
+  }
+  function pull(){body.querySelectorAll('#rr .adm-row').forEach(function(r){var i=+r.getAttribute('data-i');r.querySelectorAll('[data-k]').forEach(function(inp){list[i][inp.getAttribute('data-k')]=inp.value.trim()});r.querySelectorAll('[data-c]').forEach(function(inp){list[i][inp.getAttribute('data-c')]=inp.checked})})}
+  draw();
+}
+function admBasic(body){
+  var n=S.settings.notices; if(typeof n==='string'){try{n=JSON.parse(n)}catch(e){n=[]}} if(!Array.isArray(n))n=S.settings.noticeText?[{text:S.settings.noticeText,show:S.settings.showNotice!==false}]:[];
+  rowsUI(body,{title:'📢 공지사항',desc:'업무달력 위와 🔔에 보여요. 체크를 풀면 숨겨져요.',cols:[{k:'text',ph:'공지 내용'}],chk:{k:'show',l:'보이기'},list:n,blank:{text:'',show:true},
+    onSave:function(list,b){busy(b);api('updateSettings',{settings:{notices:list.filter(function(x){return x.text})}}).then(function(){return admReload('공지를 저장했어요')}).catch(admErr(b))},
+    extra:'<div class="adm-card"><h3>🏫 기본 정보</h3><p>화면 위·아래에 표시되는 정보예요.</p><div class="adm-rows">'
+      +'<label class="fl"><span>학교 이름</span><input class="inp" id="bSchool" value="'+esc(S.settings.schoolName||'')+'"></label>'
+      +'<label class="fl"><span>문의 (화면 맨 아래)</span><input class="inp" id="bContact" value="'+esc(S.settings.adminContact||'')+'" placeholder="예: 수석교사"></label></div>'
+      +'<div class="adm-foot"><button class="btn btn-primary" id="bSave">저장</button></div></div>',
+    after:function(){$('bSave').onclick=function(){var b=this;busy(b);api('updateSettings',{settings:{schoolName:$('bSchool').value.trim()||'율포초등학교',adminContact:$('bContact').value.trim()}}).then(function(){return admReload('기본 정보를 저장했어요')}).catch(admErr(b))}}
+  });
+}
+function admMenu(body){
+  rowsUI(body,{title:'📌 주요 메뉴',desc:'모든 선생님의 ‘주요 메뉴’와 업무 바로가기에 보여요. 아이콘은 이모지 하나를 넣어 주세요.',
+    cols:[{k:'e',ph:'🔗',cls:'ic'},{k:'name',ph:'메뉴 이름'},{k:'sub',ph:'짧은 설명'},{k:'url',ph:'https://'}],list:S.menu,blank:{e:'🔗',name:'',sub:'',url:''},
+    onSave:function(list,b){var bad=list.filter(function(x){return x.name&&x.url&&!/^https?:\/\//.test(x.url)})[0];if(bad){toast('‘'+bad.name+'’ 주소는 https:// 로 시작해야 해요');return}
+      busy(b);api('saveMenu',{menu:list.filter(function(x){return x.name})}).then(function(){return admReload('주요 메뉴를 저장했어요')}).catch(admErr(b))}});
+}
+function admDepts(body){
+  var groups=[];DEPTS.forEach(function(d){if(groups.indexOf(d.g)<0)groups.push(d.g)});['업무 부서','교실 · 지원'].forEach(function(g){if(groups.indexOf(g)<0)groups.push(g)});
+  rowsUI(body,{title:'🗂️ 부서',desc:'부서 이름을 바꾸면 그 부서의 자료도 함께 옮겨져요. 묶음은 왼쪽 메뉴의 소제목이에요.',
+    cols:[{k:'e',ph:'📌',cls:'ic'},{k:'n',ph:'부서 이름'},{k:'g',ph:'묶음 (예: 업무 부서)',cls:'sm'}],
+    list:DEPTS.map(function(d){return{e:d.e,n:d.n,g:d.g,old:d.n}}),blank:{e:'📌',n:'',g:groups[0]||'업무 부서',old:''},
+    onSave:function(list,b){
+      list=list.filter(function(x){return x.n});
+      var names=list.map(function(x){return x.n});if(names.some(function(n,i){return names.indexOf(n)!==i})){toast('같은 이름의 부서가 있어요');return}
+      var gone=DEPTS.filter(function(d){return !list.some(function(x){return x.old===d.n})}).filter(function(d){return S.apps.some(function(a){return a.dept===d.n})});
+      if(gone.length&&!confirm('지운 부서에 자료가 남아 있어요: '+gone.map(function(d){return d.n}).join(', ')+'\n자료는 ‘기타’ 묶음에 그대로 남아요. 저장할까요?'))return;
+      busy(b);api('saveDepts',{depts:list.map(function(x){return{name:x.n,group:x.g||'기타',icon:x.e||'📌',old:x.old}})}).then(function(){return admReload('부서를 저장했어요')}).catch(admErr(b))}});
+}
+function admApps(body){
+  var q='',dp='';
+  body.innerHTML='<div class="adm-card"><h3>📚 자료 관리</h3><p>전체 '+S.apps.length+'개 자료 · 고치거나 지울 수 있어요. 부서별 자료실 화면에서도 ✏️ 🗑️ 버튼이 보여요.</p>'
+    +'<div class="adm-row" style="margin-bottom:10px"><input class="inp" id="apQ" placeholder="자료 이름·설명·담당자로 찾기"><select class="inp sm" id="apD"><option value="">전체 부서</option>'+DEPTS.map(function(d){return '<option>'+esc(d.n)+'</option>'}).join('')+'</select><button class="btn btn-primary" id="apAdd">+ 자료 등록</button></div>'
+    +'<div style="overflow:auto"><table class="adm-table"><thead><tr><th>부서</th><th>카테고리</th><th>자료 이름</th><th>담당</th><th></th></tr></thead><tbody id="apT"></tbody></table></div></div>';
+  function draw(){
+    var v=q.toLowerCase(), list=S.apps.filter(function(a){return (!dp||a.dept===dp)&&(!v||(a.title+' '+(a.desc||'')+' '+(a.owner||'')+' '+(a.cat||'')).toLowerCase().indexOf(v)>=0)});
+    $('apT').innerHTML=list.slice(0,300).map(function(a){var ty=TYPES[a.type]||TYPES.web;return '<tr><td>'+esc(a.dept)+'</td><td>'+esc(a.cat||'')+'</td><td class="t" title="'+esc(a.url||'')+'">'+ty.e+' '+esc(a.title)+'</td><td>'+esc(a.owner||'')+'</td><td style="white-space:nowrap"><button class="ibtn" data-aedit="'+esc(a.id)+'" title="고치기">✏️</button><button class="ibtn" data-adel="'+esc(a.id)+'" title="지우기">🗑️</button></td></tr>'}).join('')
+      ||'<tr><td colspan="5" class="empty">자료가 없어요</td></tr>';
+    bindGo($('apT'));
+  }
+  $('apQ').oninput=function(){q=this.value.trim();draw()};
+  $('apD').onchange=function(){dp=this.value;draw()};
+  $('apAdd').onclick=function(){openAdd(dp)};
+  draw();
+}
+function editApp(id){
+  var a=byId(id); if(!a) return;
+  modal('<h3>자료 고치기</h3><form id="eaF" novalidate>'
+    +'<label class="fl"><span>자료 이름</span><input class="inp" id="eaT" maxlength="100" value="'+esc(a.title)+'"></label>'
+    +'<label class="fl"><span>링크</span><input class="inp" id="eaU" value="'+esc(a.url||'')+'"></label>'
+    +'<div class="fl2"><label class="fl"><span>부서</span><select class="inp" id="eaD">'+DEPTS.map(function(d){return '<option'+(d.n===a.dept?' selected':'')+'>'+esc(d.n)+'</option>'}).join('')+(DEPTS.some(function(d){return d.n===a.dept})?'':'<option selected>'+esc(a.dept)+'</option>')+'</select></label>'
+    +'<label class="fl"><span>카테고리</span><input class="inp" id="eaC" value="'+esc(a.cat||'')+'"></label></div>'
+    +'<div class="fl2"><label class="fl"><span>종류</span><select class="inp" id="eaY">'+Object.keys(TYPES).map(function(k){return '<option value="'+k+'"'+(k===a.type?' selected':'')+'>'+TYPES[k].e+' '+TYPES[k].l+'</option>'}).join('')+'</select></label>'
+    +'<label class="fl"><span>담당자</span><input class="inp" id="eaO" value="'+esc(a.owner||'')+'"></label></div>'
+    +'<label class="fl"><span>설명</span><input class="inp" id="eaS" value="'+esc(a.desc||'')+'"></label>'
+    +'<p class="err" id="eaErr"></p><div class="mf-foot"><button class="btn btn-danger" type="button" id="eaDel">삭제</button><span class="sp"></span><button class="btn" type="button" data-close>취소</button><button class="btn btn-primary" id="eaGo">저장</button></div></form>',function(){
+    $('eaDel').onclick=function(){closeModal();delApp(id)};
+    $('eaF').onsubmit=function(e){
+      e.preventDefault();
+      var f={title:$('eaT').value.trim(),url:$('eaU').value.trim(),dept:$('eaD').value,cat:$('eaC').value.trim()||'기타',type:$('eaY').value,owner:$('eaO').value.trim(),desc:$('eaS').value.trim()};
+      if(!f.title){$('eaErr').textContent='자료 이름을 넣어 주세요';return}
+      if(f.url&&!/^https?:\/\//.test(f.url)){$('eaErr').textContent='링크는 https:// 로 시작해야 해요';return}
+      busy($('eaGo'));
+      api('updateApp',{id:id,fields:f}).then(function(){Object.assign(a,f);closeModal();buildDeptNav();route();toast('자료를 고쳤어요')})
+        .catch(function(er){$('eaGo').disabled=false;$('eaGo').textContent='저장';$('eaErr').textContent=(er&&er.message)||'저장하지 못했어요'});
+    };
+  });
+}
+function delApp(id){
+  var a=byId(id); if(!a) return;
+  if(!confirm('‘'+a.title+'’ 자료를 지울까요?\n모든 선생님 화면에서 사라지고 되돌릴 수 없어요.')) return;
+  api('deleteApp',{id:id}).then(function(){S.apps=S.apps.filter(function(x){return x.id!==id});buildDeptNav();route();renderRight();toast('자료를 지웠어요')}).catch(admErr());
+}
+function admPw(body){
+  body.innerHTML='<div class="adm-card"><h3>🔑 관리자 비밀번호</h3><p id="pwInfo">⚙️ 관리자 로그인에 쓰는 비밀번호예요. 이 비밀번호는 교직원 입장에도 쓸 수 있어요(모든 권한).</p>'
+    +'<div class="adm-rows"><label class="fl"><span>지금 관리자 비밀번호</span><input class="inp" type="password" id="pwC" autocomplete="current-password"></label>'
+    +'<div class="fl2"><label class="fl"><span>새 비밀번호 (4자 이상)</span><input class="inp" type="password" id="pwN" autocomplete="new-password"></label><label class="fl"><span>새 비밀번호 확인</span><input class="inp" type="password" id="pwN2" autocomplete="new-password"></label></div></div>'
+    +'<div class="adm-foot"><button class="btn btn-primary" id="pwGo">관리자 비밀번호 바꾸기</button></div></div>'
+    +'<div class="adm-card"><h3>👩‍🏫 교직원 비밀번호</h3><p id="stInfo">선생님들이 입장할 때 쓰는 비밀번호예요.</p>'
+    +'<div class="fl2"><label class="fl"><span>새 교직원 비밀번호 (4자 이상)</span><input class="inp" type="password" id="stN" autocomplete="new-password"></label><label class="fl"><span>확인</span><input class="inp" type="password" id="stN2" autocomplete="new-password"></label></div>'
+    +'<div class="adm-foot"><button class="btn btn-primary" id="stGo">교직원 비밀번호 정하기</button></div></div>';
+  api('adminInfo').then(function(j){
+    if(j.adminDefault) $('pwInfo').innerHTML+=' <b style="color:#c0392b">지금은 처음 비밀번호(5678)예요. 바꿔 두세요.</b>';
+    $('stInfo').innerHTML+=j.staffSet?' 지금 정해져 있어요.':' <b style="color:#c0392b">아직 정해지지 않아 선생님들이 입장할 수 없어요.</b>';
+  }).catch(function(){});
+  $('pwGo').onclick=function(){
+    var n=$('pwN').value; if(n.length<4){toast('새 비밀번호는 4자 이상이에요');return} if(n!==$('pwN2').value){toast('새 비밀번호 확인이 달라요');return}
+    var b=this; busy(b,'바꾸는 중…');
+    api('changeAdminPassword',{current:$('pwC').value,next:n}).then(function(){b.disabled=false;b.textContent=b.dataset.t;['pwC','pwN','pwN2'].forEach(function(k){$(k).value=''});toast('관리자 비밀번호를 바꿨어요');admPw(body)}).catch(admErr(b));
+  };
+  $('stGo').onclick=function(){
+    var n=$('stN').value; if(n.length<4){toast('4자 이상으로 정해 주세요');return} if(n!==$('stN2').value){toast('확인이 달라요');return}
+    var b=this; busy(b,'저장 중…');
+    api('setStaffPassword',{next:n}).then(function(){toast('교직원 비밀번호를 정했어요');admPw(body)}).catch(admErr(b));
+  };
+}
+function admImport(body){
+  var OLD=(window.CONFIG||{}).OLD_API;
+  body.innerHTML='<div class="adm-card"><h3>📥 기존 사이트 자료 가져오기</h3><p>기존 on.yulpo.es.kr 의 부서별 자료 · 공지 · 주요 메뉴 · 부서를 읽어 와서 이 사이트 데이터베이스에 그대로 기록해요. 가져온 뒤에는 기존 사이트와 상관없이 이 사이트에서만 관리돼요.</p>'
+    +'<div class="adm-stat" id="imNow"></div>'
+    +'<label class="fl"><span>기존 사이트 교직원 비밀번호</span><input class="inp" type="password" id="imPw" autocomplete="off"></label>'
+    +'<label class="chk" style="margin:4px 0 0"><input type="checkbox" id="imUse" checked> 이 비밀번호를 이 사이트 교직원 비밀번호로도 쓰기 (선생님들이 쓰던 비밀번호 그대로 입장)</label>'
+    +'<div class="adm-stat" id="imPrev"></div><p class="err" id="imErr"></p>'
+    +'<div class="adm-foot"><button class="btn" id="imLoad">기존 자료 읽어 오기</button><button class="btn btn-primary" id="imGo" disabled>이 사이트에 기록하기</button></div></div>';
+  api('adminInfo').then(function(j){var c=j.counts;$('imNow').innerHTML='<span>지금 이 사이트 · 자료<b>'+c.apps+'</b></span><span>메뉴<b>'+c.menu+'</b></span><span>부서<b>'+c.depts+'</b></span><span>학교 일정<b>'+c.events+'</b></span>'}).catch(function(){});
+  var got=null;
+  function oldCall(o){return fetch(OLD,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o)}).then(function(r){return r.json()})}
+  $('imLoad').onclick=function(){
+    var pw=$('imPw').value; if(!pw){$('imErr').textContent='기존 사이트 교직원 비밀번호를 넣어 주세요';return}
+    var b=this; busy(b,'읽어 오는 중…'); $('imErr').textContent='';
+    oldCall({action:'login',password:pw,name:'자료 이전'}).then(function(t){
+      if(!t.token) throw {message:'기존 사이트 로그인 실패: '+(t.message||'비밀번호를 확인해 주세요')};
+      return oldCall({action:'bootstrap',token:t.token});
+    }).then(function(d){
+      if(d.error) throw d;
+      got={apps:d.apps||[],menu:d.menu||[],depts:d.depts||[],settings:d.settings||{},events:Array.isArray(d.events)?d.events:[]};
+      $('imPrev').innerHTML='<span>읽어 온 자료<b>'+got.apps.length+'</b></span><span>메뉴<b>'+got.menu.length+'</b></span><span>부서<b>'+got.depts.length+'</b></span><span>공지<b>'+((got.settings.notices||[]).length||(got.settings.noticeText?1:0))+'</b></span>';
+      b.disabled=false; b.textContent=b.dataset.t; $('imGo').disabled=false;
+    }).catch(function(er){b.disabled=false;b.textContent=b.dataset.t;$('imErr').textContent=(er&&er.message)||'기존 사이트에 연결하지 못했어요'});
+  };
+  $('imGo').onclick=function(){
+    if(!got) return;
+    if(!confirm('이 사이트의 자료 · 메뉴 · 부서를 기존 사이트 내용으로 바꿔 기록할까요?\n(지금 이 사이트에 있는 자료 목록은 덮어써져요)')) return;
+    var b=this; busy(b,'기록하는 중…');
+    api('importAll',{data:got,staffPassword:$('imUse').checked?$('imPw').value:''}).then(function(j){
+      var c=j.counts; got=null; $('imPw').value='';
+      return admReload('가져오기 완료: 자료 '+c.apps+'개 · 메뉴 '+c.menu+'개 · 부서 '+c.depts+'개');
+    }).catch(admErr(b));
+  };
 }
 
 /* ───────── 검색 (Ctrl K) ───────── */
@@ -555,7 +753,7 @@ function buildMe(){
     +'<button class="btn" id="mName">이름 바꾸기</button>'
     +'<button class="btn" id="mExport">내 달력·할 일·메모 내보내기</button>'
     +'<button class="btn" id="mImport">내보낸 파일 가져오기</button>'
-    +'<a class="btn" href="'+esc((window.CONFIG||{}).OLD_SITE||'#')+'" target="_blank" rel="noopener">관리 화면 (기존 사이트) ↗</a>'
+    +'<button class="btn" id="mAdmin">⚙️ '+(isAdmin()?'관리자 화면':'관리자 로그인')+'</button>'
     +'<button class="btn btn-danger" id="mOut">'+(S.demo?'둘러보기 끝내기':'로그아웃')+'</button>';
   $('mName').onclick=function(){var v=prompt('화면에 표시할 이름',S.me||'');if(v==null)return;S.me=v.trim();store.set('me',S.me);boot()};
   $('mExport').onclick=function(){
@@ -568,11 +766,14 @@ function buildMe(){
     f.click();
   };
   $('mOut').onclick=logout;
+  $('mAdmin').onclick=function(){document.querySelectorAll('.pop').forEach(function(p){p.hidden=true});adminLogin()};
 }
 function popToggle(btn,pop){
   $(btn).addEventListener('click',function(e){e.stopPropagation();var o=$(pop).hidden;document.querySelectorAll('.pop').forEach(function(p){p.hidden=true});$(pop).hidden=!o});
 }
 popToggle('bellBtn','bellPop'); popToggle('meBtn','mePop');
+$('gearBtn').addEventListener('click',function(){adminLogin()});
+$('sideAdmin').addEventListener('click',function(){adminLogin()});
 document.addEventListener('click',function(e){if(!e.target.closest('.pop-wrap'))document.querySelectorAll('.pop').forEach(function(p){p.hidden=true})});
 $('printBtn').addEventListener('click',function(){if(parseHash().v!=='calendar'){location.hash='#calendar';setTimeout(function(){window.print()},200)}else window.print()});
 
