@@ -193,7 +193,6 @@ function initGate(){
         });
       }).catch(function(){f.fail();$('gErr').textContent='서버에 연결하지 못했어요'});
   });
-  $('gDemo').addEventListener('click',function(){loadDemo();$('gate').hidden=true;boot()});
 }
 function enter(p){
   Big.start('교무실을 여는 중','부서별 자료 · 공지 · 학교 일정');
