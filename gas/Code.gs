@@ -130,9 +130,14 @@ function sheet(name) {
   return sh;
 }
 function readAll(name) {
-  var sh = sheet(name), v = sh.getDataRange().getValues(), head = v.shift();
-  return v.filter(function (r) { return r.join('') !== ''; }).map(function (r) {
-    var o = {}; head.forEach(function (h, i) { o[h] = r[i] instanceof Date ? (h === 'time' ? timeStr(r[i]) : fmtDate(r[i])) : r[i]; }); return o;
+  var sh = sheet(name), rg = sh.getDataRange(), v = rg.getValues(), dv = rg.getDisplayValues(), head = v.shift(); dv.shift();
+  return v.map(function (r, j) { return [r, dv[j]]; }).filter(function (x) { return x[0].join('') !== ''; }).map(function (x) {
+    var r = x[0], d = x[1], o = {};
+    head.forEach(function (h, i) {
+      if (h === 'time') { var m = String(d[i]).match(/(\d{1,2}):(\d{2})/); o[h] = m ? ('0' + m[1]).slice(-2) + ':' + m[2] : ''; } // 시트가 시각으로 바꿔 둔 값도 보이는 그대로 HH:MM
+      else o[h] = r[i] instanceof Date ? fmtDate(r[i]) : r[i];
+    });
+    return o;
   });
 }
 function fmtDate(d) { return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd'); }
